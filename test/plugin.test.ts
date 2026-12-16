@@ -27,13 +27,13 @@ interface RegisteredTool {
   execute: (input: unknown, context: ToolContext) => Promise<{ content?: string; metadata?: Record<string, unknown> }>
 }
 
-async function setupPlugin(dir: string) {
+async function setupPlugin(dir: string, options: Record<string, unknown> = {}) {
   const tools = new Map<string, RegisteredTool>()
   const namespaces: Array<{ name: string; description: string }> = []
   const permissionCalls: Array<{ action: string; resources: string[] }> = []
 
   const ctx = {
-    options: {},
+    options,
     location: { directory: dir, project: { directory: dir, canonical: dir } },
     permission: {
       assert: async (input: { action: string; resources: string[] }) => {
@@ -181,5 +181,56 @@ describe("plugin 注册", () => {
     expect(await waitFor(() => !tools.has("calc_one"))).toBe(true)
     expect(tools.has("calc_two")).toBe(true)
     expect(tools.size).toBe(13)
+  })
+
+  test("启用 log 后记录每次调用的参数、实际命令、输出与错误", async () => {
+    const dir = makeTempDir()
+    const logDir = path.join(dir, "logs")
+    const { tools } = await setupPlugin(dir, { log: true, logDir })
+    const context = makeContext()
+
+    const okResult = await tools.get("process_list")!.execute({ Max: 1 }, context)
+    expect(okResult.metadata?.ok).toBe(true)
+
+    const badResult = await tools.get("dns_resolve")!.execute({}, context)
+    expect(badResult.metadata?.ok).toBe(false)
+
+    const files = fs.readdirSync(logDir).sort()
+    expect(files).toEqual(["pwsh-toolkit-errors.jsonl", "pwsh-toolkit.log"])
+    const okLines = fs
+      .readFileSync(path.join(logDir, "pwsh-toolkit.log"), "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => JSON.parse(line))
+    const errorLines = fs
+      .readFileSync(path.join(logDir, "pwsh-toolkit-errors.jsonl"), "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => JSON.parse(line))
+
+    expect(okLines.length).toBe(1)
+    expect(okLines[0]).toMatchObject({
+      status: "ok",
+      tool: "pwsh_process_list",
+      sessionID: "ses_test",
+      agent: "build",
+      messageID: "msg_1",
+      callID: "call_1",
+      input: { Max: 1 },
+      output: okResult.content,
+      metadata: { ok: true, command: "process_list", kind: "script" },
+    })
+    expect(okLines[0].command).toMatchObject({ kind: "script", script: expect.stringContaining("process_list.ps1") })
+    expect(typeof okLines[0].durationMs).toBe("number")
+
+    expect(errorLines.length).toBe(1)
+    expect(errorLines[0]).toMatchObject({
+      status: "error",
+      tool: "pwsh_dns_resolve",
+      sessionID: "ses_test",
+      input: {},
+      output: badResult.content,
+    })
+    expect(errorLines[0].output).toContain("参数错误")
   })
 })

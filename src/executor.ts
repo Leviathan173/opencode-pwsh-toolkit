@@ -253,7 +253,15 @@ export async function executeCommand(
       ok: result.ok,
       command: command.name,
       risk: command.risk,
+      kind: command.kind,
+      target:
+        command.kind === "cmdlet"
+          ? command.cmdlet
+          : command.kind === "script"
+            ? command.script
+            : command.program,
       ...(command.kind === "executable" ? { program: command.program } : {}),
+      resolvedParams: input.params,
       exitCode: result.exitCode,
       durationMs: result.durationMs,
       truncated: finalized.truncated,

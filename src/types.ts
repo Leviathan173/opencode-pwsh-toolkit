@@ -49,6 +49,10 @@ export interface ResolvedOptions {
   maxOutputLines: number
   maxCaptureBytes: number
   managedOutputDir: string
+  log: boolean
+  logDir?: string
+  logMaxBytes: number
+  logMaxFiles: number
   allowRead: boolean
   manifestPath?: string
 }

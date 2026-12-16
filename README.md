@@ -200,6 +200,10 @@ opencode plugin list
 | `maxOutputLines` | `2000` | 返回给模型的输出行数上限 |
 | `maxCaptureBytes` | `20971520`（20 MiB） | 子进程 stdout/stderr 的内存采集上限；超过时元数据标记 truncated 并提示未捕获部分 |
 | `managedOutputDir` | `~/.local/share/opencode/tool-output/pwsh` | 完整输出托管文件目录；相对路径按项目根目录解析 |
+| `log` | `false` | 是否记录所有插件工具调用日志（参数、实际命令、输出、错误）；调试/测试版本建议开启 |
+| `logDir` | `~/.local/share/opencode/pwsh-toolkit/logs` | 日志目录；相对路径按项目根目录解析。本机测试配置指向 `D:/opencode-pwsh-toolkit/logs` |
+| `logMaxBytes` | `5000000` | 成功调用日志单个文件字节上限（10 KB–100 MB），超过后轮转 |
+| `logMaxFiles` | `2` | 成功调用日志保留的历史备份数量（0–20）；总上限约为 `logMaxBytes × (logMaxFiles + 1)` |
 | `allowRead` | `true` | 内置只读命令是否免确认 |
 | `manifest` | `.opencode/pwsh-commands.json` | 项目清单路径（相对项目根目录）；`false` 关闭（同时关闭热更新监听） |
 
@@ -213,6 +217,52 @@ opencode plugin list
 - 未截断时不写文件；托管文件会保留，由用户自行清理
 
 默认目录是 `~/.local/share/opencode/tool-output/pwsh/`（与 OpenCode 自己的 `tool-output` 目录同级），可用插件选项 `managedOutputDir` 修改。
+
+## 调试日志（Log）
+
+在插件配置里设置 `"log": true` 后，**无论哪个 Agent / 项目**通过本插件调用任何工具，都会向日志目录追加一行 JSON。日志按结果分两类存放：
+
+- **成功调用** → `pwsh-toolkit.log`（当前文件 + `pwsh-toolkit.1.log` … `pwsh-toolkit.<logMaxFiles>.log` 历史备份），**有上限**：活动文件超过 `logMaxBytes`（默认 5 MB）时轮转，最多保留 `logMaxFiles`（默认 2）个备份，总量默认不超过约 15 MB
+- **报错调用**（校验失败、权限被拒、脚本/程序失败、异常等）→ `pwsh-toolkit-errors.jsonl`，**只追加、不自动轮转或删除，直到手动清理**，方便事后排查
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "D:/workspace/myspace/opencode-pwsh-toolkit",
+      "options": {
+        "log": true,
+        "logDir": "D:/opencode-pwsh-toolkit/logs",
+        "logMaxBytes": 5000000,
+        "logMaxFiles": 2,
+        "allowRead": true
+      }
+    }
+  ]
+}
+```
+
+每条记录包含：
+
+- `ts`、`durationMs`、`status`（`ok` / `error`）
+- `tool`：实际工具名，如 `pwsh_run`、`pwsh_pipeline`、`pwsh_exec`、`pwsh_service_status`
+- `sessionID`、`agent`、`messageID`、`callID`：定位是哪次会话/哪个 Agent/哪次调用
+- `input`：模型传入的原始参数
+- `command`：实际执行的命令描述（完整脚本、管道定义、program + args + env，或清单命令的 kind / cmdlet / script / program / 固定参数）
+- `output`：返回给模型的完整内容（被截断时 `metadata.managedOutputPath` 指向完整输出文件）
+- `metadata`：执行结果元数据（ok、exitCode、workdir、engine、resolvedParams、truncated、managedOutputPath 等）
+- `error`：权限被拒、取消或其他抛出的异常信息
+
+默认写入 `~/.local/share/opencode/pwsh-toolkit/logs/`，可用 `logDir` 修改；本机测试配置写到 `D:/opencode-pwsh-toolkit/logs`。查看最近成功记录与全部报错：
+
+```powershell
+Get-Content "D:\opencode-pwsh-toolkit\logs\pwsh-toolkit.log" -Tail 20
+Get-Content "D:\opencode-pwsh-toolkit\logs\pwsh-toolkit-errors.jsonl" -Tail 50   # 报错日志保留到手动清理
+# 确认不再需要报错记录后手动清理：
+Remove-Item "D:\opencode-pwsh-toolkit\logs\pwsh-toolkit-errors.jsonl" -Force
+```
+
+注意：日志包含完整参数与输出，可能含敏感信息，仅保存在本机，排查问题后请按需清理或脱敏后再分享。
 
 ## 安全与实现要点
 

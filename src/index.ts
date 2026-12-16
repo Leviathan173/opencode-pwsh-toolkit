@@ -2,9 +2,18 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Plugin } from "@opencode/plugin"
+import type { ToolContext } from "@opencode/plugin/promise/tool"
 import type { Tool } from "@opencode/schema/tool"
 import { resolveOptions } from "./config.js"
-import { executeCommand, executeExec, executePipeline, executeRun, type HostContext } from "./executor.js"
+import {
+  executeCommand,
+  executeExec,
+  executePipeline,
+  executeRun,
+  type HostContext,
+  type ToolResult,
+} from "./executor.js"
+import { ToolLogger } from "./logger.js"
 import { loadCommands } from "./manifest.js"
 import { PIPELINE_INPUT_SCHEMA } from "./pipeline.js"
 import { createEngine } from "./runner.js"
@@ -49,6 +58,35 @@ function initialStatsKey(file: string): string {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function describeCommand(baseName: string, input: unknown, spec?: CommandSpec): unknown {
+  const obj = isRecord(input) ? input : {}
+  if (baseName === "run") {
+    return { mode: "script", script: obj.script, workdir: obj.workdir, timeoutMs: obj.timeoutMs }
+  }
+  if (baseName === "pipeline") {
+    return {
+      mode: "pipeline",
+      cmdlet: obj.cmdlet,
+      params: obj.params,
+      where: obj.where,
+      sort: obj.sort,
+      select: obj.select,
+      limit: obj.limit,
+    }
+  }
+  if (baseName === "exec") {
+    return { kind: "executable", program: obj.program, args: obj.args, env: obj.env }
+  }
+  if (!spec) return undefined
+  if (spec.kind === "cmdlet") return { kind: "cmdlet", cmdlet: spec.cmdlet, fixed: spec.fixed ?? {} }
+  if (spec.kind === "script") return { kind: "script", script: spec.script, fixed: spec.fixed ?? {} }
+  return { kind: "executable", program: spec.program, argsTemplate: spec.args ?? [], env: spec.env ?? {} }
+}
+
 export default Plugin.define({
   id: "pwsh-toolkit",
   async setup(ctx) {
@@ -65,6 +103,52 @@ export default Plugin.define({
       permission: ctx.permission,
       options,
       engine,
+    }
+    const logger = new ToolLogger({
+      dir: options.logDir,
+      maxBytes: options.logMaxBytes,
+      maxFiles: options.logMaxFiles,
+    })
+
+    const wrapExecute = (
+      baseName: string,
+      spec: CommandSpec | undefined,
+      fn: (input: unknown, context: ToolContext) => Promise<ToolResult>,
+    ) => {
+      return async (input: unknown, context: ToolContext): Promise<ToolResult> => {
+        if (!logger.enabled) return fn(input, context)
+        const started = Date.now()
+        const base = {
+          tool: `pwsh_${baseName}`,
+          sessionID: String(context.sessionID),
+          agent: context.agent ? String(context.agent) : undefined,
+          messageID: context.messageID ? String(context.messageID) : undefined,
+          callID: context.id ? String(context.id) : undefined,
+          input,
+          command: describeCommand(baseName, input, spec),
+        }
+        try {
+          const result = await fn(input, context)
+          logger.write({
+            ts: new Date().toISOString(),
+            ...base,
+            status: result.metadata?.ok === false ? "error" : "ok",
+            output: result.content,
+            metadata: result.metadata,
+            durationMs: Date.now() - started,
+          })
+          return result
+        } catch (error) {
+          logger.write({
+            ts: new Date().toISOString(),
+            ...base,
+            status: "error",
+            error: error instanceof Error ? error.message : String(error),
+            durationMs: Date.now() - started,
+          })
+          throw error
+        }
+      }
     }
 
     let registration: { dispose: () => Promise<void> } | undefined
@@ -85,7 +169,7 @@ export default Plugin.define({
           description: RUN_DESCRIPTION,
           input: RUN_INPUT_SCHEMA as unknown as Tool.ValueSchema,
           options: { namespace: "pwsh", codemode: true },
-          execute: (input, context) => executeRun(host, input, context),
+          execute: wrapExecute("run", undefined, (input, context) => executeRun(host, input, context)),
         })
 
         editor.add({
@@ -93,7 +177,7 @@ export default Plugin.define({
           description: PIPELINE_DESCRIPTION,
           input: PIPELINE_INPUT_SCHEMA as unknown as Tool.ValueSchema,
           options: { namespace: "pwsh", codemode: true },
-          execute: (input, context) => executePipeline(host, input, context),
+          execute: wrapExecute("pipeline", undefined, (input, context) => executePipeline(host, input, context)),
         })
 
         editor.add({
@@ -101,7 +185,7 @@ export default Plugin.define({
           description: EXEC_DESCRIPTION,
           input: EXEC_INPUT_SCHEMA as unknown as Tool.ValueSchema,
           options: { namespace: "pwsh", codemode: true },
-          execute: (input, context) => executeExec(host, input, context),
+          execute: wrapExecute("exec", undefined, (input, context) => executeExec(host, input, context)),
         })
 
         for (const command of commands) {
@@ -110,7 +194,9 @@ export default Plugin.define({
             description: command.description,
             input: buildInputSchema(command, options) as unknown as Tool.ValueSchema,
             options: { namespace: "pwsh", codemode: true },
-            execute: (input, context) => executeCommand(host, command, input, context),
+            execute: wrapExecute(command.name, command, (input, context) =>
+              executeCommand(host, command, input, context),
+            ),
           })
         }
       })

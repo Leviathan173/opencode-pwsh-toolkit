@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16 新增调试日志（有上限 + 报错单独保留）
+
+- 插件新增 `log`、`logDir`、`logMaxBytes`、`logMaxFiles` 选项；开启后无论哪个 Agent/项目调用任何插件工具，都记录 `ts/status/tool/sessionID/agent/messageID/callID/input/command/output/metadata/error/durationMs`。
+- 日志分流：成功调用写入 `pwsh-toolkit.log`，按 `logMaxBytes`（默认 5 MB）轮转、保留 `logMaxFiles`（默认 2）个历史备份，总量默认不超过约 15 MB；报错调用（校验失败、权限被拒、命令失败、异常）写入 `pwsh-toolkit-errors.jsonl`，只追加不自动清理，直到手动删除。
+- 用 `ToolLogger` 实现同步追加与轮转；`index.ts` 用统一包装记录成功/失败调用，失败（包括 permission.assert 抛出）向上抛出的同时记录。
+- 本机全局配置开启 `log: true`，`logDir` 设为 `D:/opencode-pwsh-toolkit/logs`，`managedOutputDir` 设为 `D:/opencode-pwsh-toolkit/tool-output`（避免写 C 盘）；实测读写成功/报错日志文件正确。
+- 测试增至 55 个（新增日志写入、成功日志轮转上限、错误日志不轮转、`maxFiles=0`、插件调用日志集成）。
+
 ## 2026-12-16 通用能力：管道、外部程序/NPM 工具与引擎修复
 
 - 新增 `pwsh_pipeline`：`cmdlet` + `params`（splatting）→ 可选 `where`（eq/ne/gt/ge/lt/le/like/notlike/match/notmatch/contains/in，支持点号嵌套属性）→ `sort` → `select` → `limit`，返回简单 JSON；不限制 cmdlet 种类，走 `pwsh` 权限资源 `pipeline`。

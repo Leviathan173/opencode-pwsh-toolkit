@@ -16,14 +16,16 @@ OpenCode V2 插件：提供 `pwsh` 命名空间下的结构化 PowerShell 工具
 
 ## 位置
 - 本机 `D:\workspace\myspace\opencode-pwsh-toolkit`（git 仓库，远端 `origin`）
-- 已接入全局 `~/.config/opencode/opencode.json` 的 `plugins`（`package` 指向本目录，`options.allowRead = true`）
+- 已接入全局 `~/.config/opencode/opencode.json` 的 `plugins`（`package` 指向本目录；本机测试配置：`allowRead=true`、`maxCaptureBytes=20971520`、`log=true`、`logDir=D:/opencode-pwsh-toolkit/logs`、`managedOutputDir=D:/opencode-pwsh-toolkit/tool-output`）
+- 本机日志在 `D:\opencode-pwsh-toolkit\logs\`，托管完整输出在 `D:\opencode-pwsh-toolkit\tool-output\`（均不在仓库内）
 
 ## 运行
 - 测试：`npm test`（即 `bun test --timeout 60000`，PowerShell 7 启动较慢）
 - 类型检查：`npx tsc --noEmit`
 - 插件加载：OpenCode 配置热重载；`opencode plugin list` 应显示 `pwsh-toolkit`
 - 项目级自定义清单：`.opencode/pwsh-commands.json`（格式见 README 与 `examples/`），新建/修改/删除后约 1 秒内自动热更新，无需手动重载
-- 完整输出托管目录：默认 `~/.local/share/opencode/tool-output/pwsh/`（插件选项 `managedOutputDir`）
+- 完整输出托管目录：本机配置 `D:/opencode-pwsh-toolkit/tool-output`（插件选项 `managedOutputDir`，未配置时默认 `~/.local/share/opencode/tool-output/pwsh/`）
+- 调试日志（`log: true`）：成功调用写滚动文件 `pwsh-toolkit.log`（超过 `logMaxBytes` 默认 5 MB 轮转到 `.1.log`…，最多 `logMaxFiles` 默认 2 个备份，总上限约 15 MB）；报错调用单独追加到 `pwsh-toolkit-errors.jsonl`，不自动轮转/删除，直到手动清理
 
 ## 部署
 本地目录直接加载，未发布 npm。全局配置中 `plugins` 的对象形式传选项。
@@ -42,7 +44,7 @@ OpenCode V2 插件：提供 `pwsh` 命名空间下的结构化 PowerShell 工具
 - 核心逻辑（`src/runner.ts`、`src/manifest.ts`、`pwsh/runner.ps1`）与 OpenCode 胶水层分离，便于以后移植成原生工具
 
 ## 当前状态
-- 初版 + 热更新 + 托管输出 + 通用管道/外部程序完成：12 个工具、`executable` 清单命令、权限、清单热更新、超时/取消、UTF-8、截断、托管文件、输出清洗、51 个测试全部通过
+- 初版 + 热更新 + 托管输出 + 通用管道/外部程序 + 调试日志完成：12 个工具、`executable` 清单命令、权限、清单热更新、超时/取消、UTF-8、截断、托管文件、输出清洗、55 个测试全部通过
 - 开放任务实测（子代理 general，session `ses_d82db3ce9ffefOLXWQtNUzvxoP`）：6/6 数据点全部选用 `pwsh_*` 结构化工具，未用 `pwsh_run`，仅 1 次 shell 用于补充核对
 - 已在真实 OpenCode 会话验证：只读命令、权限 deny/allow、`pwsh_run` 中文输出/退出码/超时/`workdir`、清单新增/删除工具实时生效、截断输出生成托管文件
 - GitHub 公开仓库：`https://github.com/Leviathan173/opencode-pwsh-toolkit`
