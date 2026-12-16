@@ -19,7 +19,7 @@ $procs = @($procs | Sort-Object -Property @{ Expression = 'CPU'; Descending = $t
 
 foreach ($p in $procs) {
   $start = $null
-  try { if ($p.StartTime) { $start = $p.StartTime.ToString('o') } } catch { }
+  try { if ($p.StartTime) { $start = $p.StartTime.ToString('yyyy-MM-dd HH:mm:ss') } } catch { }
   $cpu = $null
   try { if ($null -ne $p.CPU) { $cpu = [Math]::Round($p.CPU, 2) } } catch { }
   [pscustomobject][ordered]@{

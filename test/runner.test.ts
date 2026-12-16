@@ -197,6 +197,58 @@ describe("runner.ts + runner.ps1", () => {
     ])
   }, 20_000)
 
+  test("pipeline 模式：未指定 select 时按默认显示字段精简并报告 defaultSelect", async () => {
+    const dir = makeTempDir()
+    fs.writeFileSync(path.join(dir, "big.txt"), "x".repeat(100), "utf8")
+    fs.writeFileSync(path.join(dir, "small.txt"), "y".repeat(5), "utf8")
+    const result = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 15_000,
+      payload: {
+        mode: "pipeline",
+        cmdlet: "Get-ChildItem",
+        params: { Path: dir, File: true },
+        sort: [{ property: "Length", descending: true }],
+        limit: 2,
+      },
+    })
+    expect(result.ok).toBe(true)
+    expect(result.defaultSelect).toEqual(expect.arrayContaining(["Name", "Length"]))
+    const data = result.data as Array<Record<string, unknown>>
+    expect(data.map((item) => item.Name)).toEqual(["big.txt", "small.txt"])
+    expect(data[0]).not.toHaveProperty("VersionInfo")
+    expect(data[0]).not.toHaveProperty("Directory")
+    expect(String(data[0].LastWriteTime)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  }, 20_000)
+
+  test("pipeline 模式：select '*' 时过滤嵌套噪声属性与 UTC 重复字段", async () => {
+    const dir = makeTempDir()
+    fs.writeFileSync(path.join(dir, "a.txt"), "a", "utf8")
+    const result = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 15_000,
+      payload: {
+        mode: "pipeline",
+        cmdlet: "Get-ChildItem",
+        params: { Path: dir, File: true },
+        select: ["*"],
+        limit: 1,
+      },
+    })
+    expect(result.ok).toBe(true)
+    expect(result.defaultSelect).toBeUndefined()
+    const item = (result.data as Array<Record<string, unknown>>)[0]
+    for (const noisy of ["VersionInfo", "Directory", "Parent", "ResolvedTarget", "LinkTarget", "ModeWithoutHardLink"]) {
+      expect(item).not.toHaveProperty(noisy)
+    }
+    expect(Object.keys(item).filter((key) => key.endsWith("Utc"))).toEqual([])
+    expect(item).toHaveProperty("Name", "a.txt")
+  }, 20_000)
+
   test("原始脚本：递归函数与本次调用的环境变量，跨调用不泄漏", async () => {
     const script = [
       "$env:PWSH_TOOLKIT_FACTOR = '3'",

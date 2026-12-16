@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16 降低返回内容体积与 token 开销
+
+- `pwsh_pipeline` 不带 `select` 时改为按 PowerShell 默认显示字段返回（FileInfo 为 `LastWriteTime,Length,Name`），并在 `metadata.defaultSelect` 记录实际字段；实测 20 个文件从 36,912 字符降到 812 字符（原先比默认表格大 44 倍，现在与表格持平）。
+- `ConvertTo-SimpleValue` 跳过 `VersionInfo`、`Directory`、`Parent`、`ResolvedTarget`、`LinkTarget`、`ModeWithoutHardLink` 及 `*Utc` 重复时间字段，嵌套深度上限从 3 降到 2，避免整棵对象树进入模型上下文。
+- 日期时间统一输出 `yyyy-MM-dd HH:mm:ss`（原为带 7 位小数和时区的 ISO 8601），`process_list`、`eventlog_recent` 预设同步改用该格式。
+- 压缩工具描述与参数说明：12 个工具定义从 8,947 字符降到 7,857 字符（约 −12%），参数含义不变。
+- README 新增「输出大小与 token 开销」一节，写明 `content` 与 `metadata` 的区别、各工具相对原始 PowerShell 输出的实测差异、清洗规则和截断策略。
+- 测试增至 58 个（新增默认字段精简、`select '*'` 噪声过滤、`metadata.defaultSelect` 三条）。
+
 ## 2026-12-16 试运行使用约定与 issue.md 问题记录
 
 - 全局 `~/.config/opencode/AGENTS.md` 追加「Windows PowerShell 插件优先使用与试运行反馈」：Windows 下 PowerShell 操作优先用 `pwsh_*` 工具（预设 / `pwsh_pipeline` / `pwsh_exec` / `pwsh_run`），每次使用同时作为功能测试，发现插件问题追加到 `D:\workspace\myspace\opencode-pwsh-toolkit\issue.md`。

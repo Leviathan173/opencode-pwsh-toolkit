@@ -59,6 +59,23 @@ opencode plugin list
 
 结构化预设命令返回紧凑 JSON 数组（如 `[{"Name":"wuauserv","Status":"Stopped",...}]`）；失败时返回 `执行失败: ...`。`pwsh_run` 和 `pwsh_exec` 返回原始 stdout / stderr，非零退出码在末尾给出 `[退出码 N]`。
 
+### 输出大小与 token 开销
+
+返回给模型的内容只有 `content`；`metadata`（命令、退出码、耗时、引擎、workdir 等）保存在会话记录里，不进入模型上下文。各工具与直接跑 PowerShell 的差别：
+
+| 工具 | 返回内容 | 相对原始 PowerShell 输出 |
+|---|---|---|
+| `pwsh_run` / `pwsh_exec` | 原样 stdout / stderr | 基本一致：`\r\n` 归一为 `\n`、去掉末尾换行；有 stderr 才加 `[stderr]`；失败时末尾一行 `[退出码 N]` |
+| 预设结构化命令 | 紧凑 JSON 数组 | 字段比默认表格多时略大（实测约 +58%），字段更少时更小（实测约 −16%） |
+| `pwsh_pipeline` + `select` | 只含所选字段的 JSON | 20 条 × 3 字段约 800 字符，比表格多约 55%（JSON 每行重复键名） |
+| `pwsh_pipeline` 不带 `select` | 按 PowerShell 默认显示字段精简的 JSON | 与默认表格基本持平（实测约 −2%） |
+
+不带 `select` 时按对象类型的默认显示字段返回（文件为 `LastWriteTime,Length,Name`，进程为 `Id,Handles,CPU,SI,Name` 这类），不会再返回 `VersionInfo`、`Directory`、`*Utc` 等嵌套属性（此前单个文件约 1.8 KB、20 个文件 37 KB，约 1 万 token）。需要更多字段时显式传 `select`：`select: ["FullName","Length","LastWriteTime"]`，或 `select: ["*"]` 取全部简单属性。
+
+清洗规则（`ConvertTo-SimpleValue`）：跳过 `PS*` / `Cim*`、`VersionInfo`、`Directory`、`Parent`、`ResolvedTarget`、`LinkTarget`、`ModeWithoutHardLink` 及以 `Utc` 结尾的重复时间字段；日期统一为 `yyyy-MM-dd HH:mm:ss`；嵌套深度最多 2 层。
+
+单个结果超过 `maxOutputBytes`（默认 51,200 字节）或 `maxOutputLines`（默认 2,000 行）时截断，完整内容写入托管文件并在 `content` 末尾给出提示。工具目录本身也有固定开销：12 个工具定义约 7.8k 字符（约 2.2k–4.4k token），只要插件加载就常驻上下文。
+
 ## 不缩减 PowerShell 的灵活性
 
 预设结构化命令只是便利层，不是能力边界：
@@ -323,4 +340,5 @@ examples/       自定义清单示例
 - 尚未发布到 npm；当前以本地目录或 GitHub 仓库地址接入
 - 不做持久会话（如需保留变量/目录，后续可单独加通道）
 - 子进程输出超过 `maxCaptureBytes`（默认 20 MiB）时超出部分不会进入托管文件，会在尾部注明
+- 不带 `select` 时按 PowerShell 默认显示字段精简；没有默认显示属性集的对象（如 `Get-NetTCPConnection`）仍会返回全部简单属性，需要精确控制字段时请显式传 `select`
 - 核心执行层与 OpenCode 胶水层分离，后续若要移植成 OpenCode 原生工具，`runner.ts` / `manifest.ts` / `runner.ps1` 可直接复用

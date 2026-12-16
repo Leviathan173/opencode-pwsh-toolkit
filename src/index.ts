@@ -23,25 +23,23 @@ import type { CommandSpec } from "./types.js"
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
 const NAMESPACE_DESCRIPTION =
-  "通过结构化的 PowerShell 命令与外部 CLI 操作 Windows 本机（服务、进程、端口、事件日志、磁盘、网络等）。常用查询优先用具体命令工具；任意 cmdlet 管道用 pwsh_pipeline；任意外部程序/NPM 工具用 pwsh_exec；完整 PowerShell 脚本用 pwsh_run。"
+  "用结构化 PowerShell 与外部 CLI 操作 Windows 本机（服务、进程、端口、事件日志、磁盘、网络等）。常用查询用预设命令；任意 cmdlet 管道用 pwsh_pipeline；外部程序用 pwsh_exec；完整脚本用 pwsh_run。"
 
 const RUN_DESCRIPTION = [
-  "执行任意 PowerShell 脚本并返回标准输出、标准错误和退出码。",
-  "底层使用 PowerShell 7（pwsh），默认 UTF-8、不加载 profile，单次独立进程。支持完整 PowerShell 能力：多行脚本、函数与递归、变量、设置 $env: 环境变量并在本次脚本内使用、任意管道和 .NET 调用。",
-  "常用查询可以优先用对应的 pwsh_* 结构化工具；任意 cmdlet 管道可用 pwsh_pipeline；外部程序/NPM 工具可用 pwsh_exec。",
-  "需要用户确认（权限动作 pwsh，资源 run）。超时默认 120 秒，超时或取消会清理整个进程树；输出截断时完整输出保存到托管文件。",
+  "执行任意 PowerShell 脚本，返回 stdout、stderr 与退出码。",
+  "PowerShell 7 单次独立进程，UTF-8、不加载 profile；支持多行脚本、函数递归、变量、$env: 与 .NET 调用。",
+  "需要用户确认（pwsh/run）；默认 120 秒超时，超时清理进程树；输出截断时完整内容保存到托管文件。",
 ].join("\n")
 
 const PIPELINE_DESCRIPTION = [
-  "用任意 PowerShell cmdlet 构造结构化管道并返回简单 JSON 数组：起始 cmdlet + 参数（按键值 splatting，不需要写 shell 引号转义）→ 可选 where 过滤 → 可选 sort 排序 → 可选 select 保留属性 → 可选 limit 条数。",
-  "示例：cmdlet=Get-ChildItem，params={Path:'.',Recurse:true,File:true}，where=[{property:'Length',operator:'gt',value:1024}]，sort=[{property:'LastWriteTime',descending:true}]，select=['FullName','Length','LastWriteTime']，limit=5。",
-  "不限制 cmdlet 种类（任何 Get-*/Remove-* 等 cmdlet 都可作为起始命令）；需要用户确认（权限动作 pwsh，资源 pipeline）。更复杂的脚本、递归函数、环境变量请用 pwsh_run。",
+  "用任意 cmdlet 构造管道并返回 JSON 数组：cmdlet + params（splatting，无需引号转义）→ where 过滤 → sort 排序 → select 选字段 → limit 条数。",
+  "示例：cmdlet=Get-ChildItem, params={Path:'.',Recurse:true,File:true}, where=[{property:'Length',operator:'gt',value:1024}], sort=[{property:'LastWriteTime',descending:true}], select=['FullName','Length'], limit=5。",
+  "不写 select 时按 PowerShell 默认显示字段精简（如文件为 LastWriteTime,Length,Name）；需要更多字段请显式传 select。需要用户确认（pwsh/pipeline）；复杂脚本用 pwsh_run。",
 ].join("\n")
 
 const EXEC_DESCRIPTION = [
-  "执行外部程序或 CLI（node、npm、npx、tsc、prettier、git、自定义 exe/cmd/ps1 等）。参数通过 args 数组按独立 argv 传递，不需要也不应该手动写 shell 引号转义：引号、空格、$、分号、中文、emoji 都会原样传给程序。",
-  "program 通过 PowerShell 解析，支持 PATH 中的 .exe、.cmd/.bat（如 npm/npx）和 .ps1；默认使用 PowerShell 7 的标准参数传递。",
-  "可选 env 设置仅本次子进程有效的环境变量（不持久化）。需要用户确认（权限动作 pwsh，资源 exec）。需要执行 PowerShell 脚本/递归/环境变量时用 pwsh_run；需要 PowerShell cmdlet 管道时用 pwsh_pipeline。",
+  "执行外部程序或 CLI（node、npm、npx、git、自定义 exe/cmd/ps1 等）。args 按独立 argv 传递，无需手写 shell 引号转义：引号、空格、$、分号、中文、emoji 原样传入。",
+  "program 由 PowerShell 解析，支持 PATH 中的 .exe、.cmd/.bat 与 .ps1；可选 env 仅对本次子进程有效。需要用户确认（pwsh/exec）；PowerShell 脚本用 pwsh_run，cmdlet 管道用 pwsh_pipeline。",
 ].join("\n")
 
 const MANIFEST_WATCH_INTERVAL_MS = 700

@@ -49,7 +49,7 @@ OpenCode V2 插件：提供 `pwsh` 命名空间下的结构化 PowerShell 工具
 - 用户查看 `issue.md` 后再统一处理
 
 ## 当前状态
-- 初版 + 热更新 + 托管输出 + 通用管道/外部程序 + 调试日志完成：12 个工具、`executable` 清单命令、权限、清单热更新、超时/取消、UTF-8、截断、托管文件、输出清洗、55 个测试全部通过
+- 初版 + 热更新 + 托管输出 + 通用管道/外部程序 + 调试日志 + token 精简完成：12 个工具、`executable` 清单命令、权限、清单热更新、超时/取消、UTF-8、截断、托管文件、输出清洗、58 个测试全部通过
 - 开放任务实测（子代理 general，session `ses_d82db3ce9ffefOLXWQtNUzvxoP`）：6/6 数据点全部选用 `pwsh_*` 结构化工具，未用 `pwsh_run`，仅 1 次 shell 用于补充核对
 - 已在真实 OpenCode 会话验证：只读命令、权限 deny/allow、`pwsh_run` 中文输出/退出码/超时/`workdir`、清单新增/删除工具实时生效、截断输出生成托管文件
 - GitHub 公开仓库：`https://github.com/Leviathan173/opencode-pwsh-toolkit`

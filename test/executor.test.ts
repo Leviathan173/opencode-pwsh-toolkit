@@ -299,6 +299,23 @@ describe("executePipeline", () => {
     ])
   }, 20_000)
 
+  test("未指定 select 时返回默认字段并在 metadata 中记录 defaultSelect", async () => {
+    const dir = makeTempDir()
+    fs.writeFileSync(path.join(dir, "a.txt"), "a".repeat(10), "utf8")
+    fs.writeFileSync(path.join(dir, "b.txt"), "b".repeat(20), "utf8")
+    const { host } = makeHost(dir)
+    const result = await executePipeline(
+      host,
+      { cmdlet: "Get-ChildItem", params: { Path: ".", File: true }, sort: [{ property: "Length", descending: true }] },
+      makeContext(),
+    )
+    expect(result.metadata.ok).toBe(true)
+    expect(result.metadata.defaultSelect).toEqual(expect.arrayContaining(["Name", "Length"]))
+    const data = JSON.parse(result.content) as Array<Record<string, unknown>>
+    expect(data.map((item) => item.Name)).toEqual(["b.txt", "a.txt"])
+    expect(data[0]).not.toHaveProperty("VersionInfo")
+  }, 20_000)
+
   test("非法输入返回参数错误且不触发权限", async () => {
     const dir = makeTempDir()
     const { host, calls } = makeHost(dir)

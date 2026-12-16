@@ -119,6 +119,7 @@ export interface RunPowerShellOptions {
 interface ResultFile {
   ok?: boolean
   data?: unknown
+  defaultSelect?: string[]
   error?: { message?: string } | string
   exitCode?: number
 }
@@ -271,6 +272,7 @@ export function runPowerShell(options: RunPowerShellOptions): Promise<RunResult>
           stdout,
           stderr,
           data: parsed ? parsed.data : undefined,
+          defaultSelect: parsed?.defaultSelect,
           error,
           timedOut,
           aborted,

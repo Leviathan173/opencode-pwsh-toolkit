@@ -424,6 +424,7 @@ export async function executePipeline(
       exitCode: result.exitCode,
       durationMs: result.durationMs,
       truncated: finalized.truncated,
+      ...(result.defaultSelect?.length ? { defaultSelect: result.defaultSelect } : {}),
       ...(finalized.managedOutputPath ? { managedOutputPath: finalized.managedOutputPath } : {}),
       timedOut: result.timedOut,
       aborted: result.aborted,

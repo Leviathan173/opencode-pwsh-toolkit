@@ -77,21 +77,29 @@ function Test-PipelineCondition {
   }
 }
 
+# 这些属性通常是大体积嵌套对象或与主属性重复，转成 JSON 会让 token 成倍增长
+$script:NoisyPropertyPattern = '^(?:VersionInfo|Directory|Parent|ResolvedTarget|LinkTarget|ModeWithoutHardLink)$|Utc$'
+
+function Test-NoisyProperty {
+  param([string]$Name)
+  return ($Name -match $script:NoisyPropertyPattern)
+}
+
 function ConvertTo-SimpleValue {
   param($Value, [int]$Depth = 0)
   if ($null -eq $Value) { return $null }
   if ($Value -is [string] -or $Value -is [char]) { return [string]$Value }
   if ($Value -is [bool]) { return $Value }
   if ($Value -is [System.Enum]) { return [string]$Value }
-  if ($Value -is [datetime]) { return $Value.ToString('o') }
-  if ($Value -is [datetimeoffset]) { return $Value.ToString('o') }
+  if ($Value -is [datetime]) { return $Value.ToString('yyyy-MM-dd HH:mm:ss') }
+  if ($Value -is [datetimeoffset]) { return $Value.ToString('yyyy-MM-dd HH:mm:ss') }
   if ($Value -is [guid] -or $Value -is [uri] -or $Value -is [version]) { return [string]$Value }
   if ($Value -is [double] -or $Value -is [single]) {
     if ([double]::IsNaN([double]$Value) -or [double]::IsInfinity([double]$Value)) { return $null }
     return $Value
   }
   if ($Value.GetType().IsPrimitive -or $Value -is [decimal]) { return $Value }
-  if ($Depth -ge 3) { return $null }
+  if ($Depth -ge 2) { return $null }
 
   if ($Value -is [System.Collections.IDictionary]) {
     $map = [ordered]@{}
@@ -116,6 +124,7 @@ function ConvertTo-SimpleValue {
   $obj = [ordered]@{}
   foreach ($p in $Value.PSObject.Properties) {
     if ($p.Name -like 'PS*' -or $p.Name -like 'Cim*') { continue }
+    if (Test-NoisyProperty $p.Name) { continue }
     $prop = $null
     try { $prop = $p.Value } catch { continue }
     if ($null -eq $prop) {
@@ -187,9 +196,30 @@ if ($payload.mode -eq 'pipeline') {
       $items = @($items | Sort-Object -Property $specs)
     }
 
-    if ($null -ne $payload.select -and @($payload.select).Count -gt 0) {
+    $hasSelect = ($null -ne $payload.select -and @($payload.select).Count -gt 0)
+    $defaultProps = @()
+    if ($hasSelect) {
       $props = [string[]]@($payload.select)
       $items = @($items | Select-Object -Property $props)
+    } else {
+      # 未指定 select 时按 PowerShell 默认显示字段精简，避免把 VersionInfo、Directory 等整棵对象树返回给模型
+      $first = $null
+      foreach ($candidate in $items) {
+        if ($null -ne $candidate) { $first = $candidate; break }
+      }
+      if ($null -ne $first) {
+        try {
+          $std = $first.PSStandardMembers.DefaultDisplayPropertySet
+          if ($null -ne $std -and $null -ne $std.ReferencedPropertyNames) {
+            $defaultProps = [string[]]@($std.ReferencedPropertyNames)
+          }
+        } catch {
+          $defaultProps = @()
+        }
+      }
+      if ($defaultProps.Count -gt 0) {
+        $items = @($items | Select-Object -Property $defaultProps)
+      }
     }
 
     if ($null -ne $payload.limit) {
@@ -200,7 +230,10 @@ if ($payload.mode -eq 'pipeline') {
     foreach ($item in $items) {
       [void]$simple.Add((ConvertTo-SimpleValue -Value $item -Depth 0))
     }
-    Write-Result ([ordered]@{ ok = $true; data = @($simple.ToArray()) })
+
+    $result = [ordered]@{ ok = $true; data = @($simple.ToArray()) }
+    if (-not $hasSelect -and $defaultProps.Count -gt 0) { $result['defaultSelect'] = @($defaultProps) }
+    Write-Result $result
     exit 0
   } catch {
     $err = New-ErrorInfo $_

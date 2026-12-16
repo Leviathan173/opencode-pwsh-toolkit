@@ -16,7 +16,7 @@ foreach ($evt in @(Get-WinEvent @params)) {
   $msg = if ($null -ne $evt.Message) { [string]$evt.Message } else { '' }
   if ($msg.Length -gt 400) { $msg = $msg.Substring(0, 400) + '...' }
   [pscustomobject][ordered]@{
-    TimeCreated = $evt.TimeCreated.ToString('o')
+    TimeCreated = $evt.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss')
     Id          = $evt.Id
     Level       = $evt.LevelDisplayName
     Provider    = $evt.ProviderName

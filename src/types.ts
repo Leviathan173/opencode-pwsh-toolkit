@@ -74,6 +74,8 @@ export interface RunResult {
   stdout: string
   stderr: string
   data?: unknown
+  /** 管道未指定 select 时，实际使用的 PowerShell 默认显示字段 */
+  defaultSelect?: string[]
   error?: string
   timedOut: boolean
   aborted: boolean

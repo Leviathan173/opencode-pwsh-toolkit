@@ -47,17 +47,16 @@ export const PIPELINE_INPUT_SCHEMA = {
   properties: {
     cmdlet: {
       type: "string",
-      description: "管道起始 cmdlet，例如 Get-ChildItem、Get-Process、Get-Service、Get-NetTCPConnection、Get-WinEvent、Get-PSDrive 等（也支持 Module\\Cmdlet 写法）。",
+      description: "起始 cmdlet，如 Get-ChildItem、Get-Process、Get-Service、Get-NetTCPConnection、Get-WinEvent（支持 Module\\Cmdlet）。",
     },
     params: {
       type: "object",
-      description:
-        "传给起始 cmdlet 的参数键值对，如 {\"Path\":\".\",\"Recurse\":true,\"File\":true}。参数按键值 splatting 传递，不需要 shell 引号转义。",
+      description: "参数键值对，如 {\"Path\":\".\",\"Recurse\":true,\"File\":true}，按 splatting 传递，无需引号转义。",
       additionalProperties: true,
     },
     where: {
       type: "array",
-      description: "按顺序追加 Where-Object 过滤条件（AND 关系），属性支持点号嵌套路径。",
+      description: "追加 Where-Object 条件（AND 关系），属性支持点号路径。",
       items: {
         type: "object",
         properties: {
@@ -68,7 +67,7 @@ export const PIPELINE_INPUT_SCHEMA = {
             description: "比较操作符：eq/ne/gt/ge/lt/le/like/notlike/match/notmatch/contains/in。",
           },
           value: {
-            description: "比较目标值；in 传数组，contains 判断字符串包含或集合包含。",
+            description: "比较目标值；in 传数组，contains 判断包含。",
           },
         },
         required: ["property", "operator", "value"],
@@ -77,7 +76,7 @@ export const PIPELINE_INPUT_SCHEMA = {
     },
     sort: {
       type: "array",
-      description: "Sort-Object 排序条件，可给多个。",
+      description: "Sort-Object 排序条件，可多个。",
       items: {
         type: "object",
         properties: {
@@ -91,17 +90,17 @@ export const PIPELINE_INPUT_SCHEMA = {
     select: {
       type: "array",
       items: { type: "string" },
-      description: "要保留的属性名列表（Select-Object -Property）；不传则返回完整对象（会清洗成简单 JSON）。",
+      description: "保留的属性名；不传则按 PowerShell 默认显示字段精简返回。",
     },
     limit: {
       type: "integer",
       minimum: 1,
       maximum: 1000,
-      description: "最多返回的对象数量（Select-Object -First），在过滤/排序/选择之后应用。",
+      description: "最多返回条数，在过滤/排序/选择之后应用。",
     },
     workdir: {
       type: "string",
-      description: "执行管道的工作目录（绝对路径或相对当前项目根目录）。默认项目根目录，越出项目目录需要额外授权。",
+      description: "工作目录，默认项目根目录；越出项目目录需额外授权。",
     },
     timeoutMs: {
       type: "integer",

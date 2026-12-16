@@ -42,13 +42,13 @@ export function buildInputSchema(command: CommandSpec, options: ResolvedOptions)
 
   properties.workdir = {
     type: "string",
-    description: "执行命令的工作目录（绝对路径或相对当前项目根目录）。默认项目根目录，越出项目目录需要额外授权。",
+    description: "工作目录，默认项目根目录；越出项目目录需额外授权。",
   }
   properties.timeoutMs = {
     type: "integer",
     minimum: 1000,
     maximum: options.maxTimeoutMs,
-    description: `超时毫秒数（1000-${options.maxTimeoutMs}），默认 ${command.timeoutMs ?? options.defaultTimeoutMs}。`,
+    description: `超时毫秒数，默认 ${command.timeoutMs ?? options.defaultTimeoutMs}。`,
   }
 
   return {
@@ -159,11 +159,11 @@ export const RUN_INPUT_SCHEMA = {
   properties: {
     script: {
       type: "string",
-      description: "要执行的 PowerShell 脚本内容。可以包含多行命令。",
+      description: "PowerShell 脚本内容，可多行。",
     },
     workdir: {
       type: "string",
-      description: "执行脚本的工作目录（绝对路径或相对当前项目根目录）。默认项目根目录，越出项目目录需要额外授权。",
+      description: "工作目录，默认项目根目录；越出项目目录需额外授权。",
     },
     timeoutMs: {
       type: "integer",
@@ -182,22 +182,21 @@ export const EXEC_INPUT_SCHEMA = {
   properties: {
     program: {
       type: "string",
-      description: "要运行的程序名或路径，支持 .exe、.cmd/.bat（如 npm、npx）、.ps1 以及 PATH 中的自定义命令。",
+      description: "程序名或路径，支持 .exe、.cmd/.bat（如 npm）、.ps1 及 PATH 中的命令。",
     },
     args: {
       type: "array",
       items: { type: "string" },
-      description:
-        "传给程序的参数数组。每个元素作为一个独立 argv 传递，不需要也不应该手动写 shell 引号转义；引号、空格、$、分号、中文、emoji 都会原样传给程序。",
+      description: "参数数组，每项作为独立 argv 传递，无需引号转义。",
     },
     env: {
       type: "object",
       additionalProperties: { type: "string" },
-      description: "本次调用临时设置的环境变量（键值都为字符串），仅对该子进程有效，不持久化。",
+      description: "本次临时环境变量，仅对该子进程有效。",
     },
     workdir: {
       type: "string",
-      description: "执行程序的工作目录（绝对路径或相对当前项目根目录）。默认项目根目录，越出项目目录需要额外授权。",
+      description: "工作目录，默认项目根目录；越出项目目录需额外授权。",
     },
     timeoutMs: {
       type: "integer",
