@@ -1,0 +1,205 @@
+{
+  "commands": [
+    {
+      "name": "process_list",
+      "description": "列出 Windows 进程（Id、进程名、CPU 秒数、内存 MB、启动时间），默认按 CPU 降序返回前 50 条。",
+      "kind": "script",
+      "script": "presets/process_list.ps1",
+      "risk": "read",
+      "params": {
+        "Name": {
+          "type": "string",
+          "description": "进程名，支持通配符，如 pwsh 或 *sql*。不能与 Id 同时使用。"
+        },
+        "Id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "指定进程 ID。不能与 Name 同时使用。"
+        },
+        "Max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 50,
+          "description": "最多返回的进程数量，1-500，默认 50。"
+        }
+      }
+    },
+    {
+      "name": "service_status",
+      "description": "查询 Windows 服务状态（Name、DisplayName、Status、CanStop、CanPauseAndContinue）。",
+      "kind": "script",
+      "script": "presets/service_status.ps1",
+      "risk": "read",
+      "params": {
+        "Name": {
+          "type": "string",
+          "default": "*",
+          "description": "服务名，支持通配符，如 wuauserv 或 *sql*，默认 *。"
+        },
+        "Status": {
+          "type": "string",
+          "enum": ["Running", "Stopped", "Paused", "StartPending", "StopPending", "ContinuePending", "PausePending"],
+          "description": "只返回指定状态的服务。"
+        }
+      }
+    },
+    {
+      "name": "port_listen",
+      "description": "列出本机处于 Listen 状态的 TCP 端口及占用进程。",
+      "kind": "script",
+      "script": "presets/port_listen.ps1",
+      "risk": "read",
+      "params": {
+        "LocalPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "只查询指定本地端口。"
+        },
+        "LocalAddress": {
+          "type": "string",
+          "description": "只查询指定本地地址，如 127.0.0.1 或 ::。"
+        },
+        "Max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 100,
+          "description": "最多返回的条数，默认 100。"
+        }
+      }
+    },
+    {
+      "name": "eventlog_recent",
+      "description": "读取指定 Windows 事件日志的最近事件（时间、Id、级别、来源、消息前 400 字）。",
+      "kind": "script",
+      "script": "presets/eventlog_recent.ps1",
+      "risk": "read",
+      "params": {
+        "LogName": {
+          "type": "string",
+          "default": "System",
+          "description": "日志名称，如 System、Application、Security，默认 System。"
+        },
+        "MaxEvents": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 10,
+          "description": "返回最近多少条，1-50，默认 10。"
+        },
+        "Level": {
+          "type": "integer",
+          "enum": [1, 2, 3, 4, 5],
+          "description": "事件级别：1 严重、2 错误、3 警告、4 信息、5 详细。"
+        },
+        "ProviderName": {
+          "type": "string",
+          "description": "只返回指定事件来源，如 Service Control Manager。"
+        }
+      }
+    },
+    {
+      "name": "disk_usage",
+      "description": "列出文件系统盘符的容量使用情况（盘符、根路径、已用/剩余/总容量 GB、使用率）。",
+      "kind": "script",
+      "script": "presets/disk_usage.ps1",
+      "risk": "read",
+      "params": {
+        "DriveName": {
+          "type": "string",
+          "description": "只查询指定盘符，如 C 或 D。"
+        }
+      }
+    },
+    {
+      "name": "dns_resolve",
+      "description": "解析域名的 DNS 记录（A、AAAA、CNAME、MX、TXT、NS）。",
+      "kind": "script",
+      "script": "presets/dns_resolve.ps1",
+      "risk": "read",
+      "params": {
+        "Name": {
+          "type": "string",
+          "required": true,
+          "description": "要解析的域名，如 example.com。"
+        },
+        "Type": {
+          "type": "string",
+          "enum": ["A", "AAAA", "CNAME", "MX", "TXT", "NS"],
+          "default": "A",
+          "description": "记录类型，默认 A。"
+        }
+      }
+    },
+    {
+      "name": "tcp_test",
+      "description": "测试目标主机和端口的 TCP 连通性，返回是否可达、是否超时和耗时。",
+      "kind": "script",
+      "script": "presets/tcp_test.ps1",
+      "risk": "read",
+      "params": {
+        "ComputerName": {
+          "type": "string",
+          "required": true,
+          "description": "目标主机名或 IP 地址。"
+        },
+        "Port": {
+          "type": "integer",
+          "required": true,
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "目标 TCP 端口。"
+        },
+        "TimeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 30000,
+          "default": 3000,
+          "description": "连接超时毫秒数，默认 3000。"
+        }
+      }
+    },
+    {
+      "name": "service_restart",
+      "description": "重启指定的 Windows 服务。写操作，执行前会请求用户确认。",
+      "kind": "script",
+      "script": "presets/service_restart.ps1",
+      "risk": "write",
+      "timeoutMs": 60000,
+      "params": {
+        "Name": {
+          "type": "string",
+          "required": true,
+          "description": "要重启的服务名，如 wuauserv。"
+        },
+        "Force": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否强制重启（即使服务有依赖服务仍在运行）。默认 false。"
+        }
+      }
+    },
+    {
+      "name": "process_stop",
+      "description": "结束指定 PID 的进程。危险操作，执行前会请求用户确认。",
+      "kind": "script",
+      "script": "presets/process_stop.ps1",
+      "risk": "danger",
+      "params": {
+        "Id": {
+          "type": "integer",
+          "required": true,
+          "minimum": 1,
+          "description": "要结束的进程 ID。"
+        },
+        "Force": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否强制结束。默认 false。"
+        }
+      }
+    }
+  ]
+}

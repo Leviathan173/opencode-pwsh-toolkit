@@ -1,0 +1,178 @@
+import type { CommandSpec, ParamSpec, ResolvedOptions, ValidatedCommandInput } from "./types.js"
+import { RESERVED_INPUT_KEYS } from "./types.js"
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function matchesType(spec: ParamSpec, value: unknown): boolean {
+  switch (spec.type) {
+    case "string":
+      return typeof value === "string"
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value)
+    case "number":
+      return typeof value === "number" && Number.isFinite(value)
+    case "boolean":
+      return typeof value === "boolean"
+    case "string[]":
+      return Array.isArray(value) && value.every((item) => typeof item === "string")
+  }
+}
+
+function paramJsonSchema(spec: ParamSpec): Record<string, unknown> {
+  const schema: Record<string, unknown> = { type: spec.type === "string[]" ? "array" : spec.type }
+  if (spec.type === "string[]") schema.items = { type: "string" }
+  if (spec.description) schema.description = spec.description
+  if (spec.enum) schema.enum = spec.enum
+  if (spec.minimum !== undefined) schema.minimum = spec.minimum
+  if (spec.maximum !== undefined) schema.maximum = spec.maximum
+  if (spec.default !== undefined) schema.default = spec.default
+  return schema
+}
+
+export function buildInputSchema(command: CommandSpec, options: ResolvedOptions): Record<string, unknown> {
+  const properties: Record<string, unknown> = {}
+  const required: string[] = []
+
+  for (const [name, spec] of Object.entries(command.params)) {
+    properties[name] = paramJsonSchema(spec)
+    if (spec.required) required.push(name)
+  }
+
+  properties.workdir = {
+    type: "string",
+    description: "执行命令的工作目录（绝对路径或相对当前项目根目录）。默认项目根目录，越出项目目录需要额外授权。",
+  }
+  properties.timeoutMs = {
+    type: "integer",
+    minimum: 1000,
+    maximum: options.maxTimeoutMs,
+    description: `超时毫秒数（1000-${options.maxTimeoutMs}），默认 ${command.timeoutMs ?? options.defaultTimeoutMs}。`,
+  }
+
+  return {
+    type: "object",
+    properties,
+    required,
+    additionalProperties: false,
+  }
+}
+
+function checkParam(name: string, spec: ParamSpec, value: unknown): unknown {
+  if (!matchesType(spec, value)) {
+    throw new Error(`参数 ${name} 的类型应为 ${spec.type}`)
+  }
+  if (spec.enum && !spec.enum.some((item) => JSON.stringify(item) === JSON.stringify(value))) {
+    throw new Error(`参数 ${name} 必须是以下值之一: ${spec.enum.join(", ")}`)
+  }
+  if (typeof value === "number") {
+    if (spec.minimum !== undefined && value < spec.minimum) {
+      throw new Error(`参数 ${name} 不能小于 ${spec.minimum}`)
+    }
+    if (spec.maximum !== undefined && value > spec.maximum) {
+      throw new Error(`参数 ${name} 不能大于 ${spec.maximum}`)
+    }
+  }
+  return value
+}
+
+export function validateCommandInput(
+  command: CommandSpec,
+  raw: unknown,
+  options: ResolvedOptions,
+): ValidatedCommandInput {
+  if (!isRecord(raw)) throw new Error("工具输入必须是对象")
+
+  const params: Record<string, unknown> = {}
+  for (const [name, spec] of Object.entries(command.params)) {
+    if (spec.default !== undefined) params[name] = spec.default
+  }
+
+  let workdir: string | undefined
+  let timeoutMs: number | undefined
+
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined) continue
+    if (key === "workdir") {
+      if (typeof value !== "string" || value.trim().length === 0) throw new Error("workdir 必须是非空字符串")
+      workdir = value
+      continue
+    }
+    if (key === "timeoutMs") {
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 1000 || value > options.maxTimeoutMs) {
+        throw new Error(`timeoutMs 必须是 1000-${options.maxTimeoutMs} 之间的整数`)
+      }
+      timeoutMs = value
+      continue
+    }
+    if (!(key in command.params)) {
+      throw new Error(`未知参数: ${key}`)
+    }
+    params[key] = checkParam(key, command.params[key], value)
+  }
+
+  for (const [name, spec] of Object.entries(command.params)) {
+    if (spec.required && !(name in params)) {
+      throw new Error(`缺少必填参数: ${name}`)
+    }
+  }
+
+  return { params, workdir, timeoutMs }
+}
+
+export function validateRunInput(
+  raw: unknown,
+  options: ResolvedOptions,
+): { script: string; workdir?: string; timeoutMs?: number } {
+  if (!isRecord(raw)) throw new Error("工具输入必须是对象")
+  for (const key of Object.keys(raw)) {
+    if (!["script", "workdir", "timeoutMs"].includes(key)) throw new Error(`未知参数: ${key}`)
+  }
+  if (typeof raw.script !== "string" || raw.script.trim().length === 0) {
+    throw new Error("script 必须是非空字符串")
+  }
+  let workdir: string | undefined
+  if (raw.workdir !== undefined) {
+    if (typeof raw.workdir !== "string" || raw.workdir.trim().length === 0) {
+      throw new Error("workdir 必须是非空字符串")
+    }
+    workdir = raw.workdir
+  }
+  let timeoutMs: number | undefined
+  if (raw.timeoutMs !== undefined) {
+    if (
+      typeof raw.timeoutMs !== "number" ||
+      !Number.isInteger(raw.timeoutMs) ||
+      raw.timeoutMs < 1000 ||
+      raw.timeoutMs > options.maxTimeoutMs
+    ) {
+      throw new Error(`timeoutMs 必须是 1000-${options.maxTimeoutMs} 之间的整数`)
+    }
+    timeoutMs = raw.timeoutMs
+  }
+  return { script: raw.script, workdir, timeoutMs }
+}
+
+export const RUN_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    script: {
+      type: "string",
+      description: "要执行的 PowerShell 脚本内容。可以包含多行命令。",
+    },
+    workdir: {
+      type: "string",
+      description: "执行脚本的工作目录（绝对路径或相对当前项目根目录）。默认项目根目录，越出项目目录需要额外授权。",
+    },
+    timeoutMs: {
+      type: "integer",
+      minimum: 1000,
+      description: "超时毫秒数，默认 120000。",
+    },
+  },
+  required: ["script"],
+  additionalProperties: false,
+}
+
+export { RESERVED_INPUT_KEYS }

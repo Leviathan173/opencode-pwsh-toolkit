@@ -1,0 +1,41 @@
+{
+  "name": "opencode-pwsh-toolkit",
+  "version": "0.1.0",
+  "description": "Structured PowerShell executor tools for OpenCode V2",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Leviathan173/opencode-pwsh-toolkit.git"
+  },
+  "homepage": "https://github.com/Leviathan173/opencode-pwsh-toolkit#readme",
+  "bugs": {
+    "url": "https://github.com/Leviathan173/opencode-pwsh-toolkit/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "powershell",
+    "pwsh",
+    "windows"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "pwsh",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.5.1"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.0"
+  }
+}

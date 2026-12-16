@@ -1,0 +1,38 @@
+{
+  "commands": [
+    {
+      "name": "file_sha256",
+      "description": "计算文件的 SHA256 哈希（直接用 cmdlet 绑定固定参数，无需脚本）。",
+      "kind": "cmdlet",
+      "cmdlet": "Get-FileHash",
+      "fixed": { "Algorithm": "SHA256" },
+      "risk": "read",
+      "params": {
+        "Path": {
+          "type": "string",
+          "required": true,
+          "description": "要计算哈希的文件路径，支持通配符。"
+        }
+      }
+    },
+    {
+      "name": "echo_text",
+      "description": "示例脚本命令：回显文本并统计长度，可选转大写。",
+      "kind": "script",
+      "script": "./echo_text.ps1",
+      "risk": "read",
+      "params": {
+        "Text": {
+          "type": "string",
+          "required": true,
+          "description": "要回显的文本。"
+        },
+        "Upper": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否转成大写，默认 false。"
+        }
+      }
+    }
+  ]
+}
