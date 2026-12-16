@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-16 试运行使用约定与 issue.md 问题记录
+
+- 全局 `~/.config/opencode/AGENTS.md` 追加「Windows PowerShell 插件优先使用与试运行反馈」：Windows 下 PowerShell 操作优先用 `pwsh_*` 工具（预设 / `pwsh_pipeline` / `pwsh_exec` / `pwsh_run`），每次使用同时作为功能测试，发现插件问题追加到 `D:\workspace\myspace\opencode-pwsh-toolkit\issue.md`。
+- 新增仓库根目录 `issue.md`：问题收集箱与追加模板（时间、会话/Agent、工具名、输入/命令、实际现象、期望行为；敏感信息脱敏）。
+- 项目 `AGENTS.md`、`README.md` 同步试运行问题记录约定。
+
 ## 2026-12-16 新增调试日志（有上限 + 报错单独保留）
 
 - 插件新增 `log`、`logDir`、`logMaxBytes`、`logMaxFiles` 选项；开启后无论哪个 Agent/项目调用任何插件工具，都记录 `ts/status/tool/sessionID/agent/messageID/callID/input/command/output/metadata/error/durationMs`。
