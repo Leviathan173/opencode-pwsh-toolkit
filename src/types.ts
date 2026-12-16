@@ -12,12 +12,25 @@ export interface ParamSpec {
   maximum?: number
 }
 
+export type CommandKind = "cmdlet" | "script" | "executable"
+
+export interface ExecutableArgRef {
+  param: string
+  prefix?: string
+  flag?: string
+}
+
+export type ArgSpec = string | ExecutableArgRef
+
 export interface CommandSpec {
   name: string
   description: string
-  kind: "cmdlet" | "script"
+  kind: CommandKind
   cmdlet?: string
   script?: string
+  program?: string
+  args?: ArgSpec[]
+  env?: Record<string, string>
   fixed?: Record<string, unknown>
   params: Record<string, ParamSpec>
   risk: Risk

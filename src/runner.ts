@@ -12,6 +12,8 @@ interface ProbeResult {
   detail?: string
 }
 
+const engineCache = new Map<string, EngineInfo>()
+
 export class PowerShellEngine {
   private readonly preferred?: string
   private cached?: EngineInfo
@@ -22,6 +24,12 @@ export class PowerShellEngine {
 
   resolve(): EngineInfo {
     if (this.cached) return this.cached
+    const cacheKey = this.preferred ?? "__auto__"
+    const cached = engineCache.get(cacheKey)
+    if (cached) {
+      this.cached = cached
+      return cached
+    }
     const candidates = this.preferred
       ? [this.preferred]
       : process.platform === "win32"
@@ -29,14 +37,51 @@ export class PowerShellEngine {
         : ["pwsh"]
     const failures: string[] = []
     for (const candidate of candidates) {
-      const probe = this.probe(candidate)
-      if (probe.ok && probe.version) {
-        this.cached = { path: candidate, version: probe.version }
-        return this.cached
+      for (const executable of this.expandCandidates(candidate)) {
+        const probe = this.probe(executable)
+        if (probe.ok && probe.version) {
+          this.cached = { path: executable, version: probe.version }
+          engineCache.set(cacheKey, this.cached)
+          return this.cached
+        }
+        failures.push(`${executable}: ${probe.detail ?? "不可用"}`)
       }
-      failures.push(`${candidate}: ${probe.detail ?? "不可用"}`)
     }
     throw new Error(`无法启动 PowerShell（${failures.join("; ")}）`)
+  }
+
+  /**
+   * Bun 在 Windows 上 spawn("pwsh") 可能找不到 WindowsApps 里的应用执行别名（Store 版 PowerShell 7）。
+   * 这里在直接探测失败时，用 where.exe 和常见安装路径补全候选可执行文件路径。
+   */
+  private expandCandidates(candidate: string): string[] {
+    const normalize = (value: string) => (process.platform === "win32" ? value.replace(/\\/g, "/") : value)
+    const list = [candidate]
+    if (process.platform === "win32" && !candidate.includes("/") && !candidate.includes("\\")) {
+      const localAppData = process.env.LOCALAPPDATA
+      if (localAppData) {
+        list.push(path.join(localAppData, "Microsoft", "WindowsApps", `${candidate}.exe`))
+      }
+      const programFiles = process.env.ProgramFiles
+      if (programFiles && candidate.toLowerCase() === "pwsh") {
+        list.push(path.join(programFiles, "PowerShell", "7", "pwsh.exe"))
+      }
+
+      try {
+        const where = spawnSync("where.exe", [candidate], { encoding: "utf8", windowsHide: true, timeout: 5000 })
+        if (where.status === 0 && where.stdout) {
+          for (const line of where.stdout.split(/\r?\n/)) {
+            const value = line.trim()
+            if (value) list.push(value)
+          }
+        }
+      } catch {
+        // where.exe 不可用时忽略
+      }
+    }
+
+    // Bun 在 Windows 上 spawn 带反斜杠的 WindowsApps 应用执行别名会误报 ENOENT，统一转成正斜杠
+    return [...new Set(list.map(normalize))]
   }
 
   private probe(candidate: string): ProbeResult {

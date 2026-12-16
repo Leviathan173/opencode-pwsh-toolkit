@@ -175,4 +175,96 @@ export const RUN_INPUT_SCHEMA = {
   additionalProperties: false,
 }
 
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+export const EXEC_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    program: {
+      type: "string",
+      description: "要运行的程序名或路径，支持 .exe、.cmd/.bat（如 npm、npx）、.ps1 以及 PATH 中的自定义命令。",
+    },
+    args: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "传给程序的参数数组。每个元素作为一个独立 argv 传递，不需要也不应该手动写 shell 引号转义；引号、空格、$、分号、中文、emoji 都会原样传给程序。",
+    },
+    env: {
+      type: "object",
+      additionalProperties: { type: "string" },
+      description: "本次调用临时设置的环境变量（键值都为字符串），仅对该子进程有效，不持久化。",
+    },
+    workdir: {
+      type: "string",
+      description: "执行程序的工作目录（绝对路径或相对当前项目根目录）。默认项目根目录，越出项目目录需要额外授权。",
+    },
+    timeoutMs: {
+      type: "integer",
+      minimum: 1000,
+      description: "超时毫秒数，默认 120000。",
+    },
+  },
+  required: ["program"],
+  additionalProperties: false,
+}
+
+export interface ValidatedExecInput {
+  program: string
+  args: string[]
+  env: Record<string, string>
+  workdir?: string
+  timeoutMs?: number
+}
+
+export function validateExecInput(raw: unknown, options: ResolvedOptions): ValidatedExecInput {
+  if (!isRecord(raw)) throw new Error("工具输入必须是对象")
+  for (const key of Object.keys(raw)) {
+    if (!["program", "args", "env", "workdir", "timeoutMs"].includes(key)) throw new Error(`未知参数: ${key}`)
+  }
+  if (typeof raw.program !== "string" || raw.program.trim().length === 0) throw new Error("program 必须是非空字符串")
+  if (/[\r\n\0]/.test(raw.program)) throw new Error("program 不能包含换行或空字符")
+
+  let args: string[] = []
+  if (raw.args !== undefined) {
+    if (!Array.isArray(raw.args) || !raw.args.every((item) => typeof item === "string")) {
+      throw new Error("args 必须是字符串数组")
+    }
+    args = raw.args as string[]
+  }
+
+  const env: Record<string, string> = {}
+  if (raw.env !== undefined) {
+    if (!isRecord(raw.env)) throw new Error("env 必须是字符串键值对象")
+    const entries = Object.entries(raw.env)
+    if (entries.length > 200) throw new Error("env 变量过多")
+    for (const [name, value] of entries) {
+      if (!ENV_NAME_RE.test(name)) throw new Error(`环境变量名非法: ${name}`)
+      if (typeof value !== "string") throw new Error(`环境变量 ${name} 的值必须是字符串`)
+      env[name] = value
+    }
+  }
+
+  let workdir: string | undefined
+  if (raw.workdir !== undefined) {
+    if (typeof raw.workdir !== "string" || raw.workdir.trim().length === 0) throw new Error("workdir 必须是非空字符串")
+    workdir = raw.workdir
+  }
+
+  let timeoutMs: number | undefined
+  if (raw.timeoutMs !== undefined) {
+    if (
+      typeof raw.timeoutMs !== "number" ||
+      !Number.isInteger(raw.timeoutMs) ||
+      raw.timeoutMs < 1000 ||
+      raw.timeoutMs > options.maxTimeoutMs
+    ) {
+      throw new Error(`timeoutMs 必须是 1000-${options.maxTimeoutMs} 之间的整数`)
+    }
+    timeoutMs = raw.timeoutMs
+  }
+
+  return { program: raw.program.trim(), args, env, workdir, timeoutMs }
+}
+
 export { RESERVED_INPUT_KEYS }

@@ -39,6 +39,44 @@ function Convert-ParamValue {
   return $Value
 }
 
+function Get-PropertyValue {
+  param($Item, [string]$PropertyPath)
+  if ($null -eq $Item) { return $null }
+  $current = $Item
+  foreach ($part in $PropertyPath.Split('.')) {
+    if ($null -eq $current) { return $null }
+    $prop = $null
+    try { $prop = $current.PSObject.Properties[$part] } catch { return $null }
+    if ($null -eq $prop) { return $null }
+    $current = $prop.Value
+  }
+  return $current
+}
+
+function Test-PipelineCondition {
+  param($Actual, [string]$Operator, $Expected)
+  switch ($Operator) {
+    'eq' { return ($Actual -eq $Expected) }
+    'ne' { return ($Actual -ne $Expected) }
+    'gt' { return ($Actual -gt $Expected) }
+    'ge' { return ($Actual -ge $Expected) }
+    'lt' { return ($Actual -lt $Expected) }
+    'le' { return ($Actual -le $Expected) }
+    'like' { return ([string]$Actual -like [string]$Expected) }
+    'notlike' { return ([string]$Actual -notlike [string]$Expected) }
+    'match' { return ([string]$Actual -match [string]$Expected) }
+    'notmatch' { return ([string]$Actual -notmatch [string]$Expected) }
+    'contains' {
+      if ($Actual -is [string]) {
+        return ([string]$Actual).IndexOf([string]$Expected, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+      }
+      return (@($Actual) -contains $Expected)
+    }
+    'in' { return (@($Expected) -contains $Actual) }
+    default { throw "不支持的过滤操作符: $Operator" }
+  }
+}
+
 function ConvertTo-SimpleValue {
   param($Value, [int]$Depth = 0)
   if ($null -eq $Value) { return $null }
@@ -108,6 +146,70 @@ try {
   exit 2
 }
 
+if ($payload.mode -eq 'pipeline') {
+  $ErrorActionPreference = 'Stop'
+  try {
+    $cmd = [string]$payload.cmdlet
+    if ($cmd -notmatch '^(?:[A-Za-z0-9_.]+\\)?[A-Za-z][A-Za-z0-9]*-[A-Za-z][A-Za-z0-9]*$') {
+      throw "非法的 cmdlet 名称: $cmd"
+    }
+
+    $bound = @{}
+    if ($null -ne $payload.params) {
+      foreach ($p in $payload.params.PSObject.Properties) {
+        if ($p.Name -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
+          throw "参数名非法: $($p.Name)"
+        }
+        $bound[$p.Name] = $p.Value
+      }
+    }
+
+    $items = @(& $cmd @bound)
+
+    if ($null -ne $payload.where) {
+      foreach ($stage in @($payload.where)) {
+        if ($null -eq $stage) { continue }
+        $prop = [string]$stage.property
+        $op = [string]$stage.operator
+        $expected = $stage.value
+        $items = @($items | Where-Object {
+            $actual = Get-PropertyValue -Item $_ -PropertyPath $prop
+            Test-PipelineCondition -Actual $actual -Operator $op -Expected $expected
+          })
+      }
+    }
+
+    if ($null -ne $payload.sort -and @($payload.sort).Count -gt 0) {
+      $specs = @()
+      foreach ($s in @($payload.sort)) {
+        $specs += @{ Expression = [string]$s.property; Descending = [bool]$s.descending }
+      }
+      $items = @($items | Sort-Object -Property $specs)
+    }
+
+    if ($null -ne $payload.select -and @($payload.select).Count -gt 0) {
+      $props = [string[]]@($payload.select)
+      $items = @($items | Select-Object -Property $props)
+    }
+
+    if ($null -ne $payload.limit) {
+      $items = @($items | Select-Object -First ([int]$payload.limit))
+    }
+
+    $simple = New-Object System.Collections.ArrayList
+    foreach ($item in $items) {
+      [void]$simple.Add((ConvertTo-SimpleValue -Value $item -Depth 0))
+    }
+    Write-Result ([ordered]@{ ok = $true; data = @($simple.ToArray()) })
+    exit 0
+  } catch {
+    $err = New-ErrorInfo $_
+    try { Write-Result ([ordered]@{ ok = $false; error = $err }) } catch { }
+    [Console]::Error.WriteLine($err.message)
+    exit 1
+  }
+}
+
 if ($payload.mode -eq 'command') {
   $ErrorActionPreference = 'Stop'
   try {
@@ -146,6 +248,37 @@ if ($payload.mode -eq 'command') {
         throw "预设脚本不存在: $scriptPath"
       }
       $items = @(& $scriptPath @bound)
+    } elseif ($payload.invoke.kind -eq 'executable') {
+      $program = [string]$payload.invoke.program
+      if ([string]::IsNullOrWhiteSpace($program)) { throw '未指定可执行程序' }
+      $arguments = @()
+      if ($null -ne $payload.invoke.args) {
+        foreach ($a in $payload.invoke.args) { $arguments += [string]$a }
+      }
+      $resolved = Get-Command -Name $program -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandType -in @('Application', 'ExternalScript') } |
+        Select-Object -First 1
+      if ($null -eq $resolved) { throw "找不到可执行程序: $program" }
+
+      if ($null -ne $payload.invoke.env) {
+        foreach ($e in $payload.invoke.env.PSObject.Properties) {
+          if ($e.Name -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { throw "环境变量名非法: $($e.Name)" }
+          [Environment]::SetEnvironmentVariable($e.Name, [string]$e.Value, 'Process')
+        }
+      }
+
+      if ($PSVersionTable.PSVersion.Major -ge 7) {
+        try { $PSNativeCommandArgumentPassing = 'Standard' } catch { }
+      }
+      $ErrorActionPreference = 'Continue'
+      $LASTEXITCODE = $null
+      & $resolved.Source @arguments
+      $nativeOk = $?
+      $code = 0
+      if ($null -ne $LASTEXITCODE) { $code = [int]$LASTEXITCODE }
+      elseif (-not $nativeOk) { $code = 1 }
+      try { Write-Result ([ordered]@{ ok = ($code -eq 0); exitCode = $code }) } catch { }
+      exit $code
     } else {
       throw "未知的调用类型: $($payload.invoke.kind)"
     }

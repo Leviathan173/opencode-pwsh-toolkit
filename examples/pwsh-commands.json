@@ -33,6 +33,21 @@
           "description": "是否转成大写，默认 false。"
         }
       }
+    },
+    {
+      "name": "node_print",
+      "description": "示例外部命令：用 Node.js 原样打印文本（参数按独立 argv 传递，不经过 shell 拼接）。",
+      "kind": "executable",
+      "program": "node",
+      "args": ["-e", "process.stdout.write(process.argv[1] ?? '')", { "param": "Text" }],
+      "risk": "read",
+      "params": {
+        "Text": {
+          "type": "string",
+          "required": true,
+          "description": "要打印的文本，支持引号、$、分号、中文、emoji 等任意字符。"
+        }
+      }
     }
   ]
 }

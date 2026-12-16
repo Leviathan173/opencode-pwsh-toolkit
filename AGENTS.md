@@ -8,12 +8,18 @@ OpenCode V2 插件：提供 `pwsh` 命名空间下的结构化 PowerShell 工具
 - `@opencode/plugin@2.5.1`（OpenCode V2 插件 API）
 - PowerShell 7（`pwsh`，回退 Windows PowerShell 5.1）与 `pwsh/runner.ps1`
 
+## 工具清单（默认 12 个）
+- `pwsh_run`：任意 PowerShell 脚本（递归、`$env:`、任意管道/.NET），权限资源 `run`
+- `pwsh_pipeline`：任意 cmdlet 的结构化管道（params splatting + where/sort/select/limit），权限资源 `pipeline`
+- `pwsh_exec`：任意外部程序/NPM 工具（program + args argv 数组 + env），权限资源 `exec`
+- 9 条内置预设命令（`process_list` 等），清单可热更新扩展 `cmdlet` / `script` / `executable` 命令
+
 ## 位置
-- 本机 `D:\workspace\myspace\opencode-pwsh-toolkit`（当前非 git 仓库）
+- 本机 `D:\workspace\myspace\opencode-pwsh-toolkit`（git 仓库，远端 `origin`）
 - 已接入全局 `~/.config/opencode/opencode.json` 的 `plugins`（`package` 指向本目录，`options.allowRead = true`）
 
 ## 运行
-- 测试：`bun test`
+- 测试：`npm test`（即 `bun test --timeout 60000`，PowerShell 7 启动较慢）
 - 类型检查：`npx tsc --noEmit`
 - 插件加载：OpenCode 配置热重载；`opencode plugin list` 应显示 `pwsh-toolkit`
 - 项目级自定义清单：`.opencode/pwsh-commands.json`（格式见 README 与 `examples/`），新建/修改/删除后约 1 秒内自动热更新，无需手动重载
@@ -26,7 +32,9 @@ OpenCode V2 插件：提供 `pwsh` 命名空间下的结构化 PowerShell 工具
 - 模型输入只通过 stdin JSON 传入，禁止把参数值拼进命令行；`runner.ps1` 用白名单校验 + splatting 绑定
 - `fixed` 参数模型不可覆盖；未声明参数一律拒绝
 - 结果协议走独立临时结果文件（UTF-8 无 BOM），stdout 留给原始脚本
-- 内置只读命令由 `allowRead`（默认 true）决定是否跳过 `ctx.permission.assert`；写/危险命令和所有自定义清单命令必须 assert，action 为 `pwsh`，资源为命令名或 `run`
+- 内置只读命令由 `allowRead`（默认 true）决定是否跳过 `ctx.permission.assert`；写/危险命令、所有自定义清单命令以及 `pwsh_run` / `pwsh_pipeline` / `pwsh_exec` 必须 assert，action 为 `pwsh`，资源为命令名或 `run` / `pipeline` / `exec`
+- 不缩减 PowerShell 灵活性：`pwsh_run` 支持完整脚本（函数/递归/环境变量/任意管道/.NET）；`pwsh_pipeline` 不限制 cmdlet 种类；`pwsh_exec` 可执行任意程序；清单 `kind: "executable"` 用 `program` + `args`（字符串 / `{param}` / `{param,prefix}` / boolean `{param,flag}`）按独立 argv 传参，支持静态 `env`
+- 引擎探测优先 `pwsh` 7；Bun 下 spawn WindowsApps 别名的反斜杠路径会误报 ENOENT，候选路径统一转正斜杠并用 `where.exe` 补全；`executable` 在 pwsh 7 下设置 `$PSNativeCommandArgumentPassing = 'Standard'` 保证引号原样
 - 工作目录越出项目目录时必须先 assert `external_directory`
 - 超时/取消用 `taskkill /T /F` 清理进程树；输出按行数和字节数截断
 - 输出被截断时完整内容写入 `managedOutputDir` 托管文件（`pwsh_<时间戳>_<命令>_<随机>.log`），返回内容末尾和 `metadata.managedOutputPath` 给出路径；未截断不写文件
@@ -34,7 +42,8 @@ OpenCode V2 插件：提供 `pwsh` 命名空间下的结构化 PowerShell 工具
 - 核心逻辑（`src/runner.ts`、`src/manifest.ts`、`pwsh/runner.ps1`）与 OpenCode 胶水层分离，便于以后移植成原生工具
 
 ## 当前状态
-- 初版 + 热更新 + 托管输出完成：10 个工具、权限、清单热更新、超时/取消、UTF-8、截断、托管文件、输出清洗、34 个测试全部通过
+- 初版 + 热更新 + 托管输出 + 通用管道/外部程序完成：12 个工具、`executable` 清单命令、权限、清单热更新、超时/取消、UTF-8、截断、托管文件、输出清洗、51 个测试全部通过
+- 开放任务实测（子代理 general，session `ses_d82db3ce9ffefOLXWQtNUzvxoP`）：6/6 数据点全部选用 `pwsh_*` 结构化工具，未用 `pwsh_run`，仅 1 次 shell 用于补充核对
 - 已在真实 OpenCode 会话验证：只读命令、权限 deny/allow、`pwsh_run` 中文输出/退出码/超时/`workdir`、清单新增/删除工具实时生效、截断输出生成托管文件
 - GitHub 公开仓库：`https://github.com/Leviathan173/opencode-pwsh-toolkit`
 

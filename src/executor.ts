@@ -3,7 +3,9 @@ import fs from "node:fs"
 import path from "node:path"
 import type { PermissionDomain } from "@opencode/plugin/promise/permission"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
-import { validateCommandInput, validateRunInput } from "./schema.js"
+import { buildExecutableArgs } from "./executable.js"
+import { validatePipelineInput } from "./pipeline.js"
+import { validateCommandInput, validateExecInput, validateRunInput } from "./schema.js"
 import { defaultRunnerPath, runPowerShell, type PowerShellEngine } from "./runner.js"
 import { needsTruncation, truncateOutput } from "./text.js"
 import type { CommandSpec, ResolvedOptions } from "./types.js"
@@ -191,7 +193,12 @@ export async function executeCommand(
         command: command.name,
         risk: command.risk,
         kind: command.kind,
-        target: command.kind === "cmdlet" ? command.cmdlet : command.script,
+        target:
+          command.kind === "cmdlet"
+            ? command.cmdlet
+            : command.kind === "script"
+              ? command.script
+              : command.program,
         params: input.params,
       },
     })
@@ -210,7 +217,14 @@ export async function executeCommand(
   const invoke =
     command.kind === "cmdlet"
       ? { kind: "cmdlet", command: command.cmdlet }
-      : { kind: "script", path: command.script }
+      : command.kind === "script"
+        ? { kind: "script", path: command.script }
+        : {
+            kind: "executable",
+            program: command.program,
+            args: buildExecutableArgs(command, input.params),
+            env: command.env ?? {},
+          }
 
   const result = await runPowerShell({
     engine: host.engine,
@@ -229,7 +243,9 @@ export async function executeCommand(
     maxCaptureBytes: host.options.maxCaptureBytes,
   })
 
-  const finalized = finalizeOutput(host, command.name, formatStructuredContent(result), result.truncated)
+  const fullContent =
+    command.kind === "executable" ? formatRawContent(result) : formatStructuredContent(result)
+  const finalized = finalizeOutput(host, command.name, fullContent, result.truncated)
 
   return {
     content: finalized.content,
@@ -237,6 +253,7 @@ export async function executeCommand(
       ok: result.ok,
       command: command.name,
       risk: command.risk,
+      ...(command.kind === "executable" ? { program: command.program } : {}),
       exitCode: result.exitCode,
       durationMs: result.durationMs,
       truncated: finalized.truncated,
@@ -313,6 +330,175 @@ export async function executeRun(
       ok: result.ok,
       command: "run",
       risk: "danger",
+      exitCode: result.exitCode,
+      durationMs: result.durationMs,
+      truncated: finalized.truncated,
+      ...(finalized.managedOutputPath ? { managedOutputPath: finalized.managedOutputPath } : {}),
+      timedOut: result.timedOut,
+      aborted: result.aborted,
+      engine: `${result.engine.path} ${result.engine.version}`,
+      workdir,
+    },
+  }
+}
+
+export async function executePipeline(
+  host: HostContext,
+  rawInput: unknown,
+  context: ToolContext,
+): Promise<ToolResult> {
+  let input
+  try {
+    input = validatePipelineInput(rawInput, host.options)
+  } catch (error) {
+    return errorResult("pipeline", error)
+  }
+
+  let workdir: string
+  try {
+    workdir = await resolveWorkdir(host, input.workdir, context)
+  } catch (error) {
+    if (error instanceof WorkdirError) return errorResult("pipeline", error)
+    throw error
+  }
+
+  await host.permission.assert({
+    ...permissionInvocation(context),
+    action: "pwsh",
+    resources: ["pipeline"],
+    save: ["pipeline"],
+    metadata: {
+      command: "pipeline",
+      risk: "danger",
+      cmdlet: input.cmdlet,
+      params: input.params,
+      where: input.where,
+      sort: input.sort,
+      select: input.select,
+      limit: input.limit,
+    },
+  })
+
+  try {
+    await context.progress({ command: "pipeline", risk: "danger" })
+  } catch {
+    // progress 仅用于界面展示，失败不影响执行
+  }
+
+  const timeoutMs = Math.min(input.timeoutMs ?? host.options.defaultTimeoutMs, host.options.maxTimeoutMs)
+  const result = await runPowerShell({
+    engine: host.engine,
+    runnerPath: defaultRunnerPath(host.options.pluginRoot),
+    payload: {
+      mode: "pipeline",
+      cmdlet: input.cmdlet,
+      params: input.params,
+      where: input.where,
+      sort: input.sort,
+      select: input.select,
+      limit: input.limit,
+    },
+    workdir,
+    timeoutMs,
+    signal: context.signal,
+    maxCaptureBytes: host.options.maxCaptureBytes,
+  })
+
+  const finalized = finalizeOutput(host, "pipeline", formatStructuredContent(result), result.truncated)
+
+  return {
+    content: finalized.content,
+    metadata: {
+      ok: result.ok,
+      command: "pipeline",
+      risk: "danger",
+      cmdlet: input.cmdlet,
+      exitCode: result.exitCode,
+      durationMs: result.durationMs,
+      truncated: finalized.truncated,
+      ...(finalized.managedOutputPath ? { managedOutputPath: finalized.managedOutputPath } : {}),
+      timedOut: result.timedOut,
+      aborted: result.aborted,
+      engine: `${result.engine.path} ${result.engine.version}`,
+      workdir,
+    },
+  }
+}
+
+export async function executeExec(
+  host: HostContext,
+  rawInput: unknown,
+  context: ToolContext,
+): Promise<ToolResult> {
+  let input
+  try {
+    input = validateExecInput(rawInput, host.options)
+  } catch (error) {
+    return errorResult("exec", error)
+  }
+
+  let workdir: string
+  try {
+    workdir = await resolveWorkdir(host, input.workdir, context)
+  } catch (error) {
+    if (error instanceof WorkdirError) return errorResult("exec", error)
+    throw error
+  }
+
+  const timeoutMs = Math.min(input.timeoutMs ?? host.options.runTimeoutMs, host.options.maxTimeoutMs)
+
+  await host.permission.assert({
+    ...permissionInvocation(context),
+    action: "pwsh",
+    resources: ["exec"],
+    save: ["exec"],
+    metadata: {
+      command: "exec",
+      risk: "danger",
+      program: input.program,
+      args: input.args,
+      env: input.env,
+      workdir,
+      timeoutMs,
+    },
+  })
+
+  try {
+    await context.progress({ command: "exec", risk: "danger" })
+  } catch {
+    // progress 仅用于界面展示，失败不影响执行
+  }
+
+  const result = await runPowerShell({
+    engine: host.engine,
+    runnerPath: defaultRunnerPath(host.options.pluginRoot),
+    payload: {
+      mode: "command",
+      command: "exec",
+      invoke: { kind: "executable", program: input.program, args: input.args, env: input.env },
+      fixedParams: {},
+      params: {},
+      allowedParams: {},
+    },
+    workdir,
+    timeoutMs,
+    signal: context.signal,
+    maxCaptureBytes: host.options.maxCaptureBytes,
+  })
+
+  let fullContent = formatRawContent(result)
+  if (result.truncated) {
+    fullContent += `\n[注：原始输出超过采集上限 ${host.options.maxCaptureBytes} 字节，超出部分未捕获]`
+  }
+  const finalized = finalizeOutput(host, "exec", fullContent, result.truncated)
+
+  return {
+    content: finalized.content,
+    metadata: {
+      ok: result.ok,
+      command: "exec",
+      risk: "danger",
+      program: input.program,
       exitCode: result.exitCode,
       durationMs: result.durationMs,
       truncated: finalized.truncated,

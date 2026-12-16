@@ -86,6 +86,85 @@ describe("loadCommands", () => {
     expect(commands.length).toBe(11)
   })
 
+  test("支持 executable 外部命令并校验 program/args", () => {
+    const dir = makeTempDir()
+    const manifest = path.join(dir, "pwsh-commands.json")
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({
+        commands: [
+          {
+            name: "node_print",
+            description: "用 Node 打印文本",
+            kind: "executable",
+            program: "node",
+            args: ["-e", "console.log(process.argv[1])", { param: "Text" }],
+            params: { Text: { type: "string", required: true } },
+          },
+          {
+            name: "npm_version",
+            description: "npm 版本",
+            kind: "executable",
+            program: "npm",
+            args: ["--version"],
+          },
+        ],
+      }),
+      "utf8",
+    )
+    const options = resolveOptions({ manifest }, pluginRoot, dir)
+    const { commands, warnings } = loadCommands(options)
+    expect(warnings).toEqual([])
+    const nodePrint = commands.find((c) => c.name === "node_print")
+    expect(nodePrint?.kind).toBe("executable")
+    expect(nodePrint?.program).toBe("node")
+    expect(nodePrint?.args).toEqual(["-e", "console.log(process.argv[1])", { param: "Text" }])
+    const npmVersion = commands.find((c) => c.name === "npm_version")
+    expect(npmVersion?.args).toEqual(["--version"])
+  })
+
+  test("executable 的非法定义被拒绝", () => {
+    const dir = makeTempDir()
+    const manifest = path.join(dir, "pwsh-commands.json")
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({
+        commands: [
+          { name: "missing_program", description: "x", kind: "executable", args: ["--version"] },
+          { name: "bad_args", description: "x", kind: "executable", program: "node", args: "not-array" },
+          {
+            name: "unknown_param_ref",
+            description: "x",
+            kind: "executable",
+            program: "node",
+            args: [{ param: "Nope" }],
+          },
+          {
+            name: "exec_fixed",
+            description: "x",
+            kind: "executable",
+            program: "node",
+            args: ["-v"],
+            fixed: { Nope: 1 },
+          },
+          { name: "newline_program", description: "x", kind: "executable", program: "node\ncalc" },
+          {
+            name: "cmdlet_with_program",
+            description: "x",
+            kind: "cmdlet",
+            cmdlet: "Get-Date",
+            program: "node",
+          },
+        ],
+      }),
+      "utf8",
+    )
+    const options = resolveOptions({ manifest }, pluginRoot, dir)
+    const { commands, warnings } = loadCommands(options)
+    expect(commands.every((c) => c.builtin)).toBe(true)
+    expect(warnings.length).toBe(6)
+  })
+
   test("无效条目和重名条目被跳过并产生警告", () => {
     const dir = makeTempDir()
     const manifest = path.join(dir, "pwsh-commands.json")

@@ -96,6 +96,8 @@ describe("plugin 注册", () => {
     expect(namespaces[0].name).toBe("pwsh")
     expect([...tools.keys()]).toEqual([
       "run",
+      "pipeline",
+      "exec",
       "process_list",
       "service_status",
       "port_listen",
@@ -151,7 +153,7 @@ describe("plugin 注册", () => {
   test("命令清单热更新：从无到有创建、再修改删除命令都自动生效", async () => {
     const dir = makeTempDir()
     const { tools, permissionCalls } = await setupPlugin(dir)
-    expect(tools.size).toBe(10)
+    expect(tools.size).toBe(12)
 
     const manifest = path.join(dir, ".opencode", "pwsh-commands.json")
     fs.mkdirSync(path.dirname(manifest), { recursive: true })
@@ -169,7 +171,7 @@ describe("plugin 注册", () => {
       "utf8",
     )
     expect(await waitFor(() => tools.has("calc_one") && tools.has("calc_two"))).toBe(true)
-    expect(tools.size).toBe(12)
+    expect(tools.size).toBe(14)
 
     const result = await tools.get("calc_two")!.execute({}, makeContext())
     expect(permissionCalls.length).toBe(1)
@@ -178,6 +180,6 @@ describe("plugin 注册", () => {
     fs.writeFileSync(manifest, JSON.stringify({ commands: [makeCommand("calc_two")] }), "utf8")
     expect(await waitFor(() => !tools.has("calc_one"))).toBe(true)
     expect(tools.has("calc_two")).toBe(true)
-    expect(tools.size).toBe(11)
+    expect(tools.size).toBe(13)
   })
 })

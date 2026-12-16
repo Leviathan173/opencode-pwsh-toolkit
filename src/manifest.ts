@@ -1,5 +1,6 @@
 import fs from "node:fs"
 import path from "node:path"
+import { parseArgSpec } from "./executable.js"
 import {
   PARAM_TYPES,
   RESERVED_COMMAND_NAMES,
@@ -128,8 +129,8 @@ function parseCommand(raw: unknown, baseDir: string, builtin: boolean, source: s
     throw new Error(`${source}: 命令 ${name} 缺少 description`)
   }
   const kind = raw.kind
-  if (kind !== "cmdlet" && kind !== "script") {
-    throw new Error(`${source}: 命令 ${name} 的 kind 必须是 cmdlet 或 script`)
+  if (kind !== "cmdlet" && kind !== "script" && kind !== "executable") {
+    throw new Error(`${source}: 命令 ${name} 的 kind 必须是 cmdlet、script 或 executable`)
   }
 
   const command: CommandSpec = {
@@ -142,20 +143,39 @@ function parseCommand(raw: unknown, baseDir: string, builtin: boolean, source: s
     source,
   }
 
-  if (kind === "cmdlet") {
-    if (typeof raw.cmdlet !== "string" || !CMDLET_RE.test(raw.cmdlet)) {
-      throw new Error(`${source}: 命令 ${name} 的 cmdlet 非法（示例: Get-Service）`)
+  if (kind === "cmdlet" || kind === "script") {
+    if (raw.program !== undefined || raw.args !== undefined) {
+      throw new Error(`${source}: 命令 ${name} 只有 executable 才能使用 program/args`)
     }
-    command.cmdlet = raw.cmdlet
+    if (kind === "cmdlet") {
+      if (typeof raw.cmdlet !== "string" || !CMDLET_RE.test(raw.cmdlet)) {
+        throw new Error(`${source}: 命令 ${name} 的 cmdlet 非法（示例: Get-Service）`)
+      }
+      command.cmdlet = raw.cmdlet
+    } else {
+      if (typeof raw.script !== "string" || raw.script.trim().length === 0) {
+        throw new Error(`${source}: 命令 ${name} 必须提供 script`)
+      }
+      const scriptPath = path.resolve(baseDir, raw.script)
+      if (!fs.existsSync(scriptPath) || !fs.statSync(scriptPath).isFile()) {
+        throw new Error(`${source}: 命令 ${name} 的脚本不存在: ${scriptPath}`)
+      }
+      command.script = scriptPath
+    }
   } else {
-    if (typeof raw.script !== "string" || raw.script.trim().length === 0) {
-      throw new Error(`${source}: 命令 ${name} 必须提供 script`)
+    if (raw.fixed !== undefined) {
+      throw new Error(`${source}: 命令 ${name} 是 executable，不支持 fixed（固定参数请用 param default）`)
     }
-    const scriptPath = path.resolve(baseDir, raw.script)
-    if (!fs.existsSync(scriptPath) || !fs.statSync(scriptPath).isFile()) {
-      throw new Error(`${source}: 命令 ${name} 的脚本不存在: ${scriptPath}`)
+    if (raw.cmdlet !== undefined || raw.script !== undefined) {
+      throw new Error(`${source}: 命令 ${name} 是 executable，不能同时设置 cmdlet/script`)
     }
-    command.script = scriptPath
+    if (typeof raw.program !== "string" || raw.program.trim().length === 0) {
+      throw new Error(`${source}: executable 命令 ${name} 必须提供非空 program`)
+    }
+    if (/[\r\n\0]/.test(raw.program)) {
+      throw new Error(`${source}: 命令 ${name} 的 program 不能包含换行或空字符`)
+    }
+    command.program = raw.program.trim()
   }
 
   if (raw.risk !== undefined) {
@@ -201,6 +221,25 @@ function parseCommand(raw: unknown, baseDir: string, builtin: boolean, source: s
       } catch (error) {
         throw new Error(`${source}: 命令 ${name}: ${(error as Error).message}`)
       }
+    }
+  }
+
+  if (kind === "executable") {
+    if (raw.args !== undefined) {
+      if (!Array.isArray(raw.args)) throw new Error(`${source}: 命令 ${name} 的 args 必须是数组`)
+      command.args = raw.args.map((entry) => parseArgSpec(entry, command.params, name, source))
+    } else {
+      command.args = []
+    }
+    if (raw.env !== undefined) {
+      if (!isRecord(raw.env)) throw new Error(`${source}: 命令 ${name} 的 env 必须是字符串键值对象`)
+      const env: Record<string, string> = {}
+      for (const [key, value] of Object.entries(raw.env)) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`${source}: 命令 ${name} 的环境变量名非法: ${key}`)
+        if (typeof value !== "string") throw new Error(`${source}: 命令 ${name} 的环境变量 ${key} 必须是字符串`)
+        env[key] = value
+      }
+      command.env = env
     }
   }
 

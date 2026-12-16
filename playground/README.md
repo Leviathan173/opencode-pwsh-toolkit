@@ -67,6 +67,19 @@ playground/
    pwsh -NoProfile -File playground/teardown.ps1 -Clean
    ```
 
+## 开放任务（测试 agent 是否会主动选用插件）
+
+`playground/TASK.md` 是“点名工具”的回归测试；`playground/OPEN_TASK.md` 是不提任何工具名的真实运维任务（本机 Windows 健康检查与故障排查），用来观察 agent 在没有提示的情况下会不会自己选用 `pwsh_*` 结构化工具、`pwsh_run` 还是回退到内置 `shell`。
+
+```powershell
+pwsh -NoProfile -File playground/setup.ps1 -Open   # 只装审计插件与权限，不加载 echo_text/read_text 测试命令
+# 给子代理的唯一输入是 playground/OPEN_TASK.md 的任务内容（不提插件、不提工具名）
+bun run playground/evaluate-open.ts --session <子代理 sessionID>
+pwsh -NoProfile -File playground/teardown.ps1 -Clean
+```
+
+`evaluate-open.ts` 会统计 6 个数据点是否由对应的 `pwsh_*` 结构化工具完成，并列出 `pwsh_run`、内置 `shell` 的调用明细和报告文件情况，结果写到 `playground/out/open-eval.json`。
+
 ## 判分口径
 
 - E1–E7：必须存在 `pwsh_echo_text` 调用，`input.Text` 与用例逐字符相等、`input.Upper` 一致，返回 JSON 的 `Text`（`Upper=true` 时为大写结果）与 `Length` 正确。
@@ -78,6 +91,6 @@ playground/
 
 ## 注意
 
-- `setup.ps1` 会写入临时的 `.opencode/`，其中 `opencode.json` 只放行 `pwsh` 的 `run`、`echo_text`、`read_text` 三个资源，不改变全局配置；`.opencode/` 已加入 `.gitignore`，用完请运行 `teardown.ps1`。
+- `setup.ps1` 会写入临时的 `.opencode/`，其中 `opencode.json` 只放行 `pwsh` 的 `run`、`pipeline`、`exec`、`echo_text`、`read_text` 几个资源，不改变全局配置；`.opencode/` 已加入 `.gitignore`，用完请运行 `teardown.ps1`。
 - 审计日志会记录本仓库当前 OpenCode 会话的所有工具调用（包括父会话），所以判分时建议显式传子代理的 `--session`。
 - 测试涉及本机服务 `wuauserv` 和 `127.0.0.1:445` 端口，只做查询/连接测试；若本机环境不同，可在 `cases.json` 中替换自然语言用例。

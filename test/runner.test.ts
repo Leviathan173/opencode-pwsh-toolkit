@@ -80,6 +80,156 @@ describe("runner.ts + runner.ps1", () => {
     expect(result.data).toEqual([1])
   })
 
+  test("executable 命令：Node/npm 通过 PowerShell 调用，特殊字符逐参数传递不丢引号", async () => {
+    const weird = `值 with ' single " double $var ; | & > < 中文 🚀`
+    const node = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 15_000,
+      payload: {
+        mode: "command",
+        command: "node_echo",
+        invoke: {
+          kind: "executable",
+          program: "node",
+          args: [
+            "-e",
+            "console.log(process.argv[1]); console.error('err-' + process.argv[1].length)",
+            weird,
+          ],
+        },
+        fixedParams: {},
+        params: {},
+        allowedParams: {},
+      },
+    })
+    expect(node.ok).toBe(true)
+    expect(node.exitCode).toBe(0)
+    expect(node.stdout).toBe(`${weird}\n`)
+    expect(node.stderr).toContain(`err-${weird.length}`)
+
+    const failed = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 15_000,
+      payload: {
+        mode: "command",
+        command: "node_exit",
+        invoke: { kind: "executable", program: "node", args: ["-e", "process.exit(7)"] },
+        fixedParams: {},
+        params: {},
+        allowedParams: {},
+      },
+    })
+    expect(failed.ok).toBe(false)
+    expect(failed.exitCode).toBe(7)
+
+    const npm = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 20_000,
+      payload: {
+        mode: "command",
+        command: "npm_version",
+        invoke: { kind: "executable", program: "npm", args: ["--version"] },
+        fixedParams: {},
+        params: {},
+        allowedParams: {},
+      },
+    })
+    expect(npm.ok).toBe(true)
+    expect(npm.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/)
+  }, 30_000)
+
+  test("executable 命令：超时终止外部子进程", async () => {
+    const result = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 800,
+      payload: {
+        mode: "command",
+        command: "node_sleep",
+        invoke: { kind: "executable", program: "node", args: ["-e", "setTimeout(() => {}, 15000)"] },
+        fixedParams: {},
+        params: {},
+        allowedParams: {},
+      },
+    })
+    expect(result.ok).toBe(false)
+    expect(result.timedOut).toBe(true)
+    expect(result.error).toContain("执行超时")
+  }, 20_000)
+
+  test("pipeline 模式：任意 cmdlet 支持递归枚举、过滤、排序、选择和条数限制", async () => {
+    const dir = makeTempDir()
+    const sub = path.join(dir, "sub")
+    fs.mkdirSync(sub, { recursive: true })
+    fs.writeFileSync(path.join(dir, "a.log"), "a".repeat(5), "utf8")
+    fs.writeFileSync(path.join(dir, "b.log"), "b".repeat(50), "utf8")
+    fs.writeFileSync(path.join(dir, "c.txt"), "c".repeat(100), "utf8")
+    fs.writeFileSync(path.join(sub, "d.log"), "d".repeat(80), "utf8")
+    const result = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 15_000,
+      payload: {
+        mode: "pipeline",
+        cmdlet: "Get-ChildItem",
+        params: { Path: dir, Recurse: true, File: true },
+        where: [
+          { property: "Name", operator: "like", value: "*.log" },
+          { property: "Length", operator: "gt", value: 10 },
+        ],
+        sort: [{ property: "Length", descending: true }],
+        select: ["Name", "Length"],
+        limit: 2,
+      },
+    })
+    expect(result.ok).toBe(true)
+    expect(result.data).toEqual([
+      { Name: "d.log", Length: 80 },
+      { Name: "b.log", Length: 50 },
+    ])
+  }, 20_000)
+
+  test("原始脚本：递归函数与本次调用的环境变量，跨调用不泄漏", async () => {
+    const script = [
+      "$env:PWSH_TOOLKIT_FACTOR = '3'",
+      "function Get-Sum([int]$n) { if ($n -le 0) { return 0 }; return $n + (Get-Sum ($n - 1)) }",
+      "function Walk([int]$d) { if ($d -le 0) { return }; Write-Output ('depth=' + $d + ' factor=' + $env:PWSH_TOOLKIT_FACTOR); Walk ($d - 1) }",
+      "Write-Output ('sum=' + (Get-Sum 5))",
+      "Walk 3",
+    ].join("\n")
+    const first = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 15_000,
+      payload: { mode: "script", script },
+    })
+    expect(first.ok).toBe(true)
+    const lines = first.stdout.trim().split(/\r?\n/)
+    expect(lines).toContain("sum=15")
+    expect(lines).toContain("depth=3 factor=3")
+    expect(lines).toContain("depth=2 factor=3")
+    expect(lines).toContain("depth=1 factor=3")
+
+    const second = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 15_000,
+      payload: { mode: "script", script: "Write-Output ('factor=' + $env:PWSH_TOOLKIT_FACTOR)" },
+    })
+    expect(second.ok).toBe(true)
+    expect(second.stdout.trim()).toBe("factor=")
+  }, 30_000)
+
   test("结构化命令：固定参数不允许覆盖，未声明参数被拒绝", async () => {
     const script = writeScript("echo.ps1", "param([string]$Fixed)\nWrite-Output $Fixed")
     const override = await runPowerShell({

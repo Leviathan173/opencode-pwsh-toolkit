@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import type { PermissionDomain } from "@opencode/plugin/promise/permission"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
 import { resolveOptions } from "../src/config.js"
-import { executeCommand, executeRun, type HostContext } from "../src/executor.js"
+import { executeCommand, executeExec, executePipeline, executeRun, type HostContext } from "../src/executor.js"
 import { createEngine } from "../src/runner.js"
 import type { CommandSpec } from "../src/types.js"
 
@@ -227,6 +227,122 @@ describe("executeRun", () => {
     expect(result.content).toContain("line-10")
     expect(result.content).not.toContain("line-11")
     expect(result.content).toContain(managedPath)
+  })
+})
+
+describe("executable 命令", () => {
+  test("通过清单参数构造 argv，调用外部 CLI 并走权限检查/managed output", async () => {
+    const dir = makeTempDir()
+    const { host, calls } = makeHost(dir, { maxOutputLines: 10, maxOutputBytes: 10000 })
+    const command: CommandSpec = {
+      name: "node_print",
+      description: "打印文本",
+      kind: "executable",
+      program: "node",
+      args: [
+        "-e",
+        "for (let i = 0; i < 12; i++) console.log(process.argv[1] + '-' + i)",
+        { param: "Text" },
+      ],
+      risk: "read",
+      builtin: false,
+      params: { Text: { type: "string", required: true } },
+    }
+    const text = `中文 ' 单引号 "双引号" $env ; |`
+    const result = await executeCommand(host, command, { Text: text }, makeContext())
+    expect(calls.length).toBe(1)
+    expect(calls[0].action).toBe("pwsh")
+    expect(calls[0].metadata?.kind).toBe("executable")
+    expect(calls[0].metadata?.target).toBe("node")
+    expect(result.metadata.ok).toBe(true)
+    expect(result.metadata.program).toBe("node")
+    expect(result.content).toContain(`${text}-0`)
+    expect(result.metadata.truncated).toBe(true)
+    const managedPath = result.metadata.managedOutputPath as string
+    expect(fs.existsSync(managedPath)).toBe(true)
+    expect(fs.readFileSync(managedPath, "utf8")).toContain(`${text}-11`)
+    expect(result.content).not.toContain(`${text}-11`)
+    expect(result.content).toContain(managedPath)
+  })
+})
+
+describe("executePipeline", () => {
+  test("调用任意 cmdlet 管道：权限检查、workdir、过滤排序选择限制", async () => {
+    const dir = makeTempDir()
+    const sub = path.join(dir, "sub")
+    fs.mkdirSync(sub, { recursive: true })
+    fs.writeFileSync(path.join(dir, "a.log"), "a".repeat(5), "utf8")
+    fs.writeFileSync(path.join(dir, "b.log"), "b".repeat(50), "utf8")
+    fs.writeFileSync(path.join(sub, "c.log"), "c".repeat(80), "utf8")
+    const { host, calls } = makeHost(dir)
+    const result = await executePipeline(
+      host,
+      {
+        cmdlet: "Get-ChildItem",
+        params: { Path: ".", Recurse: true, File: true },
+        where: [{ property: "Name", operator: "like", value: "*.log" }, { property: "Length", operator: "gt", value: 10 }],
+        sort: [{ property: "Length", descending: true }],
+        select: ["Name", "Length"],
+        limit: 2,
+      },
+      makeContext(),
+    )
+    expect(calls.length).toBe(1)
+    expect(calls[0].action).toBe("pwsh")
+    expect(calls[0].resources).toEqual(["pipeline"])
+    expect(calls[0].metadata?.cmdlet).toBe("Get-ChildItem")
+    expect(result.metadata.ok).toBe(true)
+    expect(result.metadata.command).toBe("pipeline")
+    expect(JSON.parse(result.content)).toEqual([
+      { Name: "c.log", Length: 80 },
+      { Name: "b.log", Length: 50 },
+    ])
+  }, 20_000)
+
+  test("非法输入返回参数错误且不触发权限", async () => {
+    const dir = makeTempDir()
+    const { host, calls } = makeHost(dir)
+    const result = await executePipeline(host, { cmdlet: "Not a cmdlet!" }, makeContext())
+    expect(calls).toEqual([])
+    expect(result.content).toContain("参数错误")
+  })
+})
+
+describe("executeExec", () => {
+  test("调用外部 node 程序：argv 原样、env 注入、权限检查", async () => {
+    const dir = makeTempDir()
+    const { host, calls } = makeHost(dir)
+    const weird = `中文 '单引号' "双引号" $var ; | &`
+    const result = await executeExec(
+      host,
+      {
+        program: "node",
+        args: [
+          "-e",
+          "console.log(process.argv[1]); console.log('env=' + process.env.PWSH_TOOLKIT_TEST)",
+          weird,
+        ],
+        env: { PWSH_TOOLKIT_TEST: "值123" },
+      },
+      makeContext(),
+    )
+    expect(calls.length).toBe(1)
+    expect(calls[0].action).toBe("pwsh")
+    expect(calls[0].resources).toEqual(["exec"])
+    expect(calls[0].metadata?.program).toBe("node")
+    expect(result.metadata.ok).toBe(true)
+    expect(result.metadata.program).toBe("node")
+    expect(result.content).toContain(weird)
+    expect(result.content).toContain("env=值123")
+  }, 20_000)
+
+  test("非法输入返回参数错误", async () => {
+    const dir = makeTempDir()
+    const { host, calls } = makeHost(dir)
+    const result = await executeExec(host, { program: "node", args: "not-array" }, makeContext())
+    expect(calls).toEqual([])
+    expect(result.content).toContain("参数错误")
+    expect(result.content).toContain("args 必须是字符串数组")
   })
 })
 

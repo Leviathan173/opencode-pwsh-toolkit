@@ -37,7 +37,9 @@ opencode plugin list
 
 | 工具 | 风险 | 说明 |
 |---|---|---|
-| `pwsh_run` | 危险（默认询问） | 执行任意 PowerShell 脚本，返回 stdout / stderr / 退出码 |
+| `pwsh_run` | 危险（默认询问） | 执行任意 PowerShell 脚本（函数/递归、变量、`$env:` 环境变量、任意管道、.NET），返回 stdout / stderr / 退出码；权限资源 `run` |
+| `pwsh_pipeline` | 危险（默认询问） | 用任意 cmdlet 构造结构化管道：`cmdlet` + `params`（splatting）→ `where` 过滤 → `sort` → `select` → `limit`，返回简单 JSON；权限资源 `pipeline` |
+| `pwsh_exec` | 危险（默认询问） | 执行任意外部程序 / NPM 工具（`node`、`npm`、`npx`、`tsc`、`git`、自定义 exe/cmd/ps1 等），`args` 按独立 argv 传递，不需要 shell 转义；支持临时 `env`；权限资源 `exec` |
 | `pwsh_process_list` | 只读 | 列出进程（Id、进程名、CPU、内存 MB、启动时间） |
 | `pwsh_service_status` | 只读 | 查询服务状态 |
 | `pwsh_port_listen` | 只读 | 列出 Listen 状态的 TCP 端口与占用进程 |
@@ -51,9 +53,22 @@ opencode plugin list
 所有结构化命令都支持额外公共参数：
 
 - `workdir`：工作目录，可相对项目根目录；越出项目目录会触发 `external_directory` 权限检查
-- `timeoutMs`：超时毫秒数（1000 到 `maxTimeoutMs`），不传则用命令自己的 `timeoutMs` 或 `defaultTimeoutMs`（`pwsh_run` 默认 120 秒）
+- `timeoutMs`：超时毫秒数（1000 到 `maxTimeoutMs`），不传则用命令自己的 `timeoutMs` 或 `defaultTimeoutMs`（`pwsh_run` / `pwsh_exec` 默认 120 秒）
 
-结构化命令返回紧凑 JSON 数组（如 `[{"Name":"wuauserv","Status":"Stopped",...}]`）；失败时返回 `执行失败: ...`。
+`pwsh_pipeline`、`pwsh_exec` 同样支持 `workdir` 和 `timeoutMs`。
+
+结构化预设命令返回紧凑 JSON 数组（如 `[{"Name":"wuauserv","Status":"Stopped",...}]`）；失败时返回 `执行失败: ...`。`pwsh_run` 和 `pwsh_exec` 返回原始 stdout / stderr，非零退出码在末尾给出 `[退出码 N]`。
+
+## 不缩减 PowerShell 的灵活性
+
+预设结构化命令只是便利层，不是能力边界：
+
+- **任意脚本**：`pwsh_run` 执行完整 PowerShell 语言，支持自定义函数与递归、变量、设置 `$env:` 环境变量并在本次调用的函数/子进程中使用、任意管道、`.NET` 类型调用。每次调用是独立进程，环境变量和变量不会泄漏到下一次调用；需要跨步骤共享时写在同一段脚本里。
+- **任意 cmdlet 管道**：`pwsh_pipeline` 不限制起始 cmdlet（任何 `Get-*` / `Remove-*` 等合法 cmdlet 都可以），提供结构化过滤/排序/选择/截断，避免拼接表达式和引号转义；更复杂的逻辑写进 `pwsh_run` 即可。
+- **任意外部程序**：`pwsh_exec` 用 `args` 数组按独立 argv 传递参数，调用 `node`、`npm`、`npx`、`tsc`、`git` 或自定义脚本时不用手写 shell 转义，引号、空格、`$`、分号、中文、emoji 原样到达程序；可选 `env` 只作用于本次子进程。
+- **可扩展清单**：`kind: "cmdlet"` / `"script"` / `"executable"` 三种清单命令可按需固化常用操作。
+
+`pwsh_run`、`pwsh_pipeline`、`pwsh_exec` 都需要用户确认（权限动作 `pwsh`，资源分别为 `run` / `pipeline` / `exec`），防止模型未经许可执行任意命令或程序。
 
 ## 权限
 
@@ -61,6 +76,8 @@ opencode plugin list
 
 - 结构化命令：资源为命令名，例如 `service_status`
 - 原始脚本：资源为 `run`
+- 通用管道：资源为 `pipeline`
+- 通用外部程序：资源为 `exec`
 
 内置只读命令在 `allowRead: true`（默认）时直接执行，不进入权限询问；写操作、危险操作始终调用 `ctx.permission.assert`。**通过项目级清单新增的自定义命令一律调用权限检查**（即使声明 `risk: "read"`），避免不可信项目清单自封“只读”绕过确认。
 
@@ -71,6 +88,9 @@ opencode plugin list
   "permissions": [
     // 原始脚本每次询问
     { "action": "pwsh", "resource": "run", "effect": "ask" },
+    // 通用管道与外部程序也按需放行或禁止
+    { "action": "pwsh", "resource": "pipeline", "effect": "ask" },
+    { "action": "pwsh", "resource": "exec", "effect": "ask" },
     // 允许重启指定服务
     { "action": "pwsh", "resource": "service_restart", "effect": "allow" },
     // 彻底禁止结束进程
@@ -119,10 +139,11 @@ opencode plugin list
 
 - `name`：`^[a-z][a-z0-9_]{0,47}$`，不能叫 `run`（保留给 `pwsh_run`），不能与内置命令重名
 - `description`：给模型看的工具说明
-- `kind`：`cmdlet` 或 `script`
+- `kind`：`cmdlet`、`script` 或 `executable`
   - `cmdlet`：`cmdlet` 字段必须是合法 cmdlet 名（如 `Get-Service`）
   - `script`：`script` 字段是相对清单所在目录的 `.ps1` 路径，启动时校验文件存在
-- `fixed`：固定传给 cmdlet / 脚本的参数，模型不可覆盖（适用于 `Get-NetTCPConnection -State Listen` 这类固定条件）
+  - `executable`：`program` 是程序名或路径（如 `node`、`npm`、`npx`、`git`、脚本路径），`args` 是参数映射数组，详见下面“外部程序 / NPM 工具”
+- `fixed`：固定传给 cmdlet / 脚本的参数，模型不可覆盖（适用于 `Get-NetTCPConnection -State Listen` 这类固定条件）；`executable` 不支持 `fixed`，固定值请用参数 `default`
 - `params`：可传参数。参数名使用 PowerShell 参数名（`Name`、`MaxEvents`），支持：
   - `type`：`string` / `integer` / `number` / `boolean` / `string[]`
   - `description`、`required`、`default`（不能与 `required` 同时设置）
@@ -131,6 +152,37 @@ opencode plugin list
 - `timeoutMs`：可选，1000–600000
 
 提示：`kind: "cmdlet"` 直接返回 cmdlet 的对象（经 `runner.ps1` 转成简单 JSON），像 `Get-ChildItem`、`Get-NetTCPConnection` 这类对象字段很多，输出会偏大；需要精简字段或加工计算时用 `kind: "script"` 写一个小预设脚本。
+
+### 外部程序 / NPM 工具（`kind: "executable"`）
+
+把 `node`、`npm`、`npx`、`tsc`、`prettier`、`git`、自定义 exe/cmd/ps1 等封装成结构化工具，参数按独立 argv 传递，不需要写 shell 引号转义：
+
+```json
+{
+  "name": "node_print",
+  "description": "用 Node.js 原样打印文本",
+  "kind": "executable",
+  "program": "node",
+  "args": ["-e", "process.stdout.write(process.argv[1] ?? '')", { "param": "Text" }],
+  "risk": "read",
+  "params": {
+    "Text": { "type": "string", "required": true, "description": "要打印的文本" }
+  }
+}
+```
+
+- `program`：程序名（通过 PowerShell 解析 PATH，支持 `.exe`、`.cmd`/`.bat` 如 `npm`/`npx`、`.ps1`）或带空格的完整路径。找不到时报 `找不到可执行程序: ...`。
+- `args`：数组，按顺序组成传给程序的 argv；每个元素规则：
+  - 字符串 `"--version"`：字面参数；`{ "const": "--json" }` 等价
+  - `{ "param": "Text" }`：把参数值作为单个 argv 传入；可选参数未提供时跳过；`string[]` 会展开为多个 argv
+  - `{ "param": "Target", "prefix": "--target=" }`：生成一个 `--target=<值>` 参数；`string[]` 会对每个元素重复生成
+  - `{ "param": "Verbose", "flag": "--verbose" }`：仅用于 `boolean` 参数，值为 `true` 时追加该 flag，`false` 时省略
+  - 引用了未声明参数、非 boolean 使用 `flag`、同一项同时写 `prefix` 和 `flag` 都会在加载清单时报错
+- `env`（可选）：静态环境变量对象，只对本次子进程有效，例如 `{ "NODE_ENV": "test" }`
+- `params`：与前两种命令相同的 schema；模型只需传结构化参数，插件负责拼 argv
+- **输出**：返回 stdout / stderr 文本，非零退出码在末尾给 `[退出码 N]`；输出截断时完整输出保存到托管文件；支持 `timeoutMs` / `workdir` 和超时/取消清理进程树
+- **权限**：清单命令（`executable` 属于自定义清单）始终走 `pwsh` 权限检查，资源为命令名
+- **参数传递**：内部在 PowerShell 7（`PSNativeCommandArgumentPassing = 'Standard'`）下按标准参数传递，引号、空格、`$`、分号、中文、emoji 原样传给程序；Windows PowerShell 5.1 回退时受其旧式原生参数解析限制，建议保持 PowerShell 7
 
 完整示例见 `examples/`：把 `examples/pwsh-commands.json` 和 `examples/echo_text.ps1` 一起复制到项目的 `.opencode/` 下即可生效。
 
@@ -164,7 +216,9 @@ opencode plugin list
 
 ## 安全与实现要点
 
-- **不拼命令行**：TypeScript 侧只通过标准输入传 JSON；`pwsh/runner.ps1` 用 `ConvertFrom-Json` 读取，按白名单校验参数名后通过哈希表 splatting 绑定参数，模型给的字符串永远只作为参数值，不会被当成代码或命令文本。
+- **不拼命令行**：TypeScript 侧只通过标准输入传 JSON；`pwsh/runner.ps1` 用 `ConvertFrom-Json` 读取，按白名单校验参数名后通过哈希表 splatting 绑定参数，模型给的字符串永远只作为参数值，不会被当成代码或命令文本。`pwsh_exec` 和 `executable` 命令的每个参数都是独立的 argv 元素。
+- **引擎探测**：优先 `pwsh`（PowerShell 7）。在 Bun 运行时下直接 spawn `pwsh` 可能找不到 WindowsApps 的应用执行别名，探测时会用 `where.exe` 和常见安装路径补全并把路径规范为正斜杠，避免静默退化到 Windows PowerShell 5.1。
+- **通用能力**：`pwsh_run` 支持任意脚本（含递归函数、`$env:` 环境变量、任意管道和 .NET）；`pwsh_pipeline` 接受任意合法 cmdlet；`pwsh_exec` 接受任意程序；三者默认都要用户确认（权限资源 `run` / `pipeline` / `exec`），也可在 `permissions` 中放行、询问或禁止。
 - **固定参数不可覆盖**：`fixed` 与用户参数重名时启动校验报错；运行脚本里也拒绝覆盖固定参数和未声明参数。
 - **UTF-8 字节流**：输入按 UTF-8 读取，结构化结果用 `[System.IO.File]::WriteAllText(..., UTF8Encoding(false))` 写入独立的临时结果文件，stdout 只承载原始脚本输出，不依赖控制台代码页；`PYTHONIOENCODING` / `PYTHONUTF8` 也设为 UTF-8。
 - **尽量简单的 JSON**：序列化前把输出对象清洗成有序字典/数组/标量，跳过 `PS*`、`Cim*` 和深层复杂对象，枚举转字符串、时间转 ISO 8601；避免对 `FileInfo`、CIM 实例等复杂对象直接 `ConvertTo-Json` 造成卡死或超大输出。
@@ -178,7 +232,7 @@ opencode plugin list
 
 ```powershell
 npm install
-bun test
+npm test        # bun test --timeout 60000（PowerShell 7 启动较慢，放宽单测试超时）
 npx tsc --noEmit
 ```
 

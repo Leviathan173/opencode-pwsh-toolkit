@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16 通用能力：管道、外部程序/NPM 工具与引擎修复
+
+- 新增 `pwsh_pipeline`：`cmdlet` + `params`（splatting）→ 可选 `where`（eq/ne/gt/ge/lt/le/like/notlike/match/notmatch/contains/in，支持点号嵌套属性）→ `sort` → `select` → `limit`，返回简单 JSON；不限制 cmdlet 种类，走 `pwsh` 权限资源 `pipeline`。
+- 新增 `pwsh_exec`：执行任意外部程序/CLI（node、npm、npx、tsc、git、自定义 exe/cmd/ps1），`args` 按独立 argv 传递，不需要 shell 引号转义；支持临时 `env`；权限资源 `exec`。
+- 清单新增 `kind: "executable"`：`program` + `args`（字符串/`{param}`/`{param,prefix}`/boolean `{param,flag}`）+ `env`，经 PowerShell 调用外部程序，输出文本与退出码，复用权限/超时/取消/托管输出。
+- 修复 Bun 运行时下 `pwsh` 探测失败静默回退 Windows PowerShell 5.1 的问题：用 `where.exe` 和常见路径补全，并把 WindowsApps 别名路径规范为正斜杠；`executable` 在 PowerShell 7 下启用 `PSNativeCommandArgumentPassing = 'Standard'`，引号、`$`、分号、中文、emoji 原样传给程序。
+- 新增 `pwsh_run` 递归函数与 `$env:` 环境变量同调用内生效、跨调用不泄漏测试；测试增至 51 个；`npm test` 使用 `--timeout 60000`。
+- 开放任务实测（`playground/OPEN_TASK.md`，不点名任何工具）：子代理 6/6 数据点都选用对应的 `pwsh_*` 结构化工具，生成完整中文健康检查报告。
+
 ## 2026-12-16 新增 Playground 实战评测
 
 - 新增 `playground/`：给子代理的评测任务书 `TASK.md`、输入用例 `cases.json`、判分预期 `expected.json`、判分脚本 `grade.ts`、临时配置模板、审计插件与特殊文件名 fixtures。
