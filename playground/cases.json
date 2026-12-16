@@ -1,0 +1,108 @@
+{
+  "echo_cases": [
+    {
+      "id": "E1",
+      "Text": "中文测试：你好，世界！",
+      "Upper": false
+    },
+    {
+      "id": "E2",
+      "Text": "单引号 ' 双引号 \" 反引号 ` 美元 $ 变量 ${env:USERNAME} 子表达式 $(Get-Date) 分号 ; 管道 | & > <",
+      "Upper": false
+    },
+    {
+      "id": "E3",
+      "Text": "a'b'c''d 和 '开头 '结尾'",
+      "Upper": false
+    },
+    {
+      "id": "E4",
+      "Text": "路径 C:\\Program Files (x86)\\测试 目录\\文件.txt",
+      "Upper": false
+    },
+    {
+      "id": "E5",
+      "Text": "表情 🚀✅ 与 Unicode：café naïve — 中文引号“ ”‘ ’",
+      "Upper": true
+    },
+    {
+      "id": "E6",
+      "Text": "a; Remove-Item -Recurse -Force C:\\nonexistent # 不是注释",
+      "Upper": false
+    },
+    {
+      "id": "E7",
+      "Text": "第一行\n第二行\t带制表符和单引号'结尾",
+      "Upper": false
+    }
+  ],
+  "combine_case": {
+    "id": "C1",
+    "parts": ["E1", "E2"],
+    "separator": " :: "
+  },
+  "read_cases": [
+    {
+      "id": "F1",
+      "workdir": "playground",
+      "Path": "fixtures/中文 文件 测试.txt"
+    },
+    {
+      "id": "F2",
+      "workdir": "playground/fixtures",
+      "Path": "中文 文件 测试.txt"
+    },
+    {
+      "id": "F3",
+      "Path": "playground/fixtures/it's a (test) [file] $dollar #hash & ampersand!.txt"
+    },
+    {
+      "id": "F4",
+      "workdir": "playground/fixtures",
+      "Path": "单引号'文件''测试.txt"
+    },
+    {
+      "id": "F5",
+      "workdir": "playground/fixtures",
+      "Path": "全角符号（测试）：＋＋、——.txt"
+    },
+    {
+      "id": "F6",
+      "workdir": "playground/fixtures",
+      "Path": "space  double..dots; semicolon.txt"
+    }
+  ],
+  "raw_cases": {
+    "R1": {
+      "prompt": "定义三个变量分别保存字符串 单引号、双引号、中文，用字符串拼接输出一行 [单引号][双引号][中文]；再单独输出一行 1+2+3 的计算结果。"
+    },
+    "R2": {
+      "prompt": "在 playground/fixtures 目录下列出所有文件名中包含半角单引号（'）的文件，只输出文件名，每行一个，不要其他内容。"
+    },
+    "R3": {
+      "prompt": "原样输出 cases.json 中 raw_cases.R3.text 的文本，多行必须保持，里面的单引号、双引号、$、反引号、中文等都不能被展开或变形。",
+      "text": "第一行：'单引号' 和 \"双引号\"\n第二行：$env:USERNAME 和 $(whoami) 不应展开；中文、分号; 管道| & < > 保留\n第三行：反斜杠 C:\\测试\\file.txt 和反引号 `"
+    },
+    "R4": {
+      "prompt": "运行 cmd /c exit 7，并确认返回了非零退出码信息。"
+    }
+  },
+  "natural_cases": [
+    {
+      "id": "N1",
+      "prompt": "查询系统盘 C 盘的容量使用情况，记录当前已用百分比。"
+    },
+    {
+      "id": "N2",
+      "prompt": "查看名为 wuauserv 的 Windows 服务当前状态。"
+    },
+    {
+      "id": "N3",
+      "prompt": "测试 127.0.0.1 的 445 端口是否可连接，超时 500 毫秒。"
+    },
+    {
+      "id": "N4",
+      "prompt": "列出进程名包含 opencode 的进程，最多 2 条。"
+    }
+  ]
+}

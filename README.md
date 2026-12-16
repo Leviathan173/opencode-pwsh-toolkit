@@ -201,6 +201,15 @@ test/           bun test 测试
 examples/       自定义清单示例
 ```
 
+## Playground 实战评测
+
+`playground/` 用来评估真实 agent 拿到插件后是否会正确选用并调用工具，详见 [playground/README.md](playground/README.md)。
+
+- `playground/setup.ps1` 生成临时 `.opencode/` 配置、测试命令（`echo_text`、`read_text`）和审计插件
+- `playground/TASK.md` 给子代理的 22 个用例（特殊字符/引号/中文/emoji/换行/注入字面量/特殊文件名/原始脚本/自然语言选工具）
+- `playground/grade.ts` 根据审计日志逐项判分并输出工具调用统计
+- `playground/teardown.ps1` 清理临时配置
+
 ## 已知限制与后续
 
 - 尚未发布到 npm；当前以本地目录或 GitHub 仓库地址接入

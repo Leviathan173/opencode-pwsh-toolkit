@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-16 新增 Playground 实战评测
+
+- 新增 `playground/`：给子代理的评测任务书 `TASK.md`、输入用例 `cases.json`、判分预期 `expected.json`、判分脚本 `grade.ts`、临时配置模板、审计插件与特殊文件名 fixtures。
+- 覆盖 22 个用例：7 个特殊字符 `echo_text`（中文、单双引号、反引号、`$`、`${env:...}`、`$(...)`、分号、管道、`& > <`、反斜杠、emoji、换行/制表符、注入样式字面量）、1 个拼接调用、6 个特殊文件名读取（中文、空格、单引号、方括号、`$`、`#`、`&`、全角标点）、4 个 `pwsh_run` 原始脚本（变量拼接、按单引号筛选文件、单引号 here-string 原样输出、非零退出码）、4 个自然语言工具选择。
+- `setup.ps1` 临时启用审计插件记录真实工具调用（工具名/输入/结果/会话/agent）；`teardown.ps1` 清理临时 `.opencode/`；`.opencode/`、`playground/out/`、`playground/audit.jsonl` 加入 `.gitignore`。
+- 首次子代理实测（session `ses_d82e98b7effeWT1o8vcJoGfldq`）：22/22 通过，子代理全部使用 `pwsh_echo_text` / `pwsh_read_text` / `pwsh_run` / 对应结构化工具，未回退内置 shell 完成用例（仅用一次 shell 的 `node -e` 校验 report.json）。
+
 ## 2026-12-16 清单热更新与完整输出托管文件
 
 - 命令清单 `.opencode/pwsh-commands.json` 支持热更新：`fs.watchFile` 轮询 mtime/size/ctime，变化后串行重新加载并替换 `ctx.tool.transform` 注册；支持从无到有创建、修改、删除命令，插件卸载时停止监听并释放注册。

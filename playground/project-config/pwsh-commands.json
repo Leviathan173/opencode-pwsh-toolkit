@@ -1,0 +1,25 @@
+{
+  "commands": [
+    {
+      "name": "echo_text",
+      "description": "测试用：回显文本并返回长度，可选转大写。",
+      "kind": "script",
+      "script": "tools/echo_text.ps1",
+      "risk": "read",
+      "params": {
+        "Text": { "type": "string", "required": true, "description": "要回显的文本。" },
+        "Upper": { "type": "boolean", "default": false, "description": "是否转成大写，默认 false。" }
+      }
+    },
+    {
+      "name": "read_text",
+      "description": "测试用：按字面路径读取文本文件内容。",
+      "kind": "script",
+      "script": "tools/read_text.ps1",
+      "risk": "read",
+      "params": {
+        "Path": { "type": "string", "required": true, "description": "文件路径（按字面路径处理，支持特殊字符文件名）。" }
+      }
+    }
+  ]
+}

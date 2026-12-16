@@ -1,0 +1,8 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "pwsh", "resource": "run", "effect": "allow" },
+    { "action": "pwsh", "resource": "echo_text", "effect": "allow" },
+    { "action": "pwsh", "resource": "read_text", "effect": "allow" }
+  ]
+}

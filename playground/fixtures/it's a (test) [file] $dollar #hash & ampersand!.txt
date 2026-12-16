@@ -1,0 +1,1 @@
+weird file content '单引号' "双引号" $foo ; | < >

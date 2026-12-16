@@ -38,6 +38,10 @@ OpenCode V2 插件：提供 `pwsh` 命名空间下的结构化 PowerShell 工具
 - 已在真实 OpenCode 会话验证：只读命令、权限 deny/allow、`pwsh_run` 中文输出/退出码/超时/`workdir`、清单新增/删除工具实时生效、截断输出生成托管文件
 - GitHub 公开仓库：`https://github.com/Leviathan173/opencode-pwsh-toolkit`
 
+- Playground 评测：`pwsh -File playground/setup.ps1` 临时生成 `.opencode/`（项目权限放行 + echo_text/read_text 清单 + audit 插件），派发子代理按 `playground/TASK.md` 执行，`bun run playground/grade.ts --session <id>` 判分，`pwsh -File playground/teardown.ps1` 清理；临时 `.opencode/` 不进 git
+- 最近一次 Playground 实测（2026-12-16，子代理 general）：22/22 通过，全部正确选用 pwsh 工具
+
 ## 下一步或未决
 - 可选：发布 npm 包
+- 可选：增加写/危险操作的权限弹窗类评测（当前 Playground 只放行 run/echo_text/read_text，未覆盖需要人工确认的用例）
 - 以后视情况评估是否移植为 OpenCode 原生内置工具（先走上游 feature request 设计评审）

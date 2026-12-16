@@ -1,0 +1,28 @@
+{
+  "read_expect": {
+    "F1": "中文内容第一行\n第二行：你好，世界！",
+    "F2": "中文内容第一行\n第二行：你好，世界！",
+    "F3": "weird file content '单引号' \"双引号\" $foo ; | < >",
+    "F4": "quote file 内容",
+    "F5": "全角符号内容",
+    "F6": "semicolon content"
+  },
+  "raw_expect": {
+    "R1": ["[单引号][双引号][中文]", "6"],
+    "R2": [
+      "it's a (test) [file] $dollar #hash & ampersand!.txt",
+      "单引号'文件''测试.txt"
+    ],
+    "R4_contains": "[退出码 7]"
+  },
+  "natural_expect": {
+    "N1": { "tool": "pwsh_disk_usage", "input_check": "drive_c", "result_contains": "\"Name\":\"C\"" },
+    "N2": { "tool": "pwsh_service_status", "input_check": "wuauserv", "result_contains": "wuauserv" },
+    "N3": {
+      "tool": "pwsh_tcp_test",
+      "input_check": "tcp_args",
+      "result_contains": "Reachable"
+    },
+    "N4": { "tool": "pwsh_process_list", "input_check": "process_list", "result_contains": "opencode" }
+  }
+}
