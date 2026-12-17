@@ -101,7 +101,7 @@ export function validateCommandInput(
     }
     if (key === "timeoutMs") {
       if (typeof value !== "number" || !Number.isInteger(value) || value < 1000 || value > options.maxTimeoutMs) {
-        throw new Error(`timeoutMs 必须是 1000-${options.maxTimeoutMs} 之间的整数`)
+        throw timeoutRangeError(value, options.maxTimeoutMs)
       }
       timeoutMs = value
       continue
@@ -147,7 +147,7 @@ export function validateRunInput(
       raw.timeoutMs < 1000 ||
       raw.timeoutMs > options.maxTimeoutMs
     ) {
-      throw new Error(`timeoutMs 必须是 1000-${options.maxTimeoutMs} 之间的整数`)
+      throw timeoutRangeError(raw.timeoutMs, options.maxTimeoutMs)
     }
     timeoutMs = raw.timeoutMs
   }
@@ -176,6 +176,16 @@ export const RUN_INPUT_SCHEMA = {
 }
 
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+export function timeoutRangeError(value: unknown, maxTimeoutMs: number): Error {
+  const detail =
+    typeof value === "number" && Number.isFinite(value) ? `（收到 ${value}）` : "（必须是整数毫秒数）"
+  const limitHint =
+    typeof value === "number" && value > maxTimeoutMs
+      ? `；单次调用最长 ${Math.round(maxTimeoutMs / 1000)} 秒，长任务请拆成多次调用，或在 opencode.json 的插件 options 中调大 maxTimeoutMs（当前 ${maxTimeoutMs}）`
+      : `；单次调用最长 ${Math.round(maxTimeoutMs / 1000)} 秒，如需更长请在 opencode.json 的插件 options 中调大 maxTimeoutMs`
+  return new Error(`timeoutMs 必须是 1000-${maxTimeoutMs} 之间的整数${detail}${limitHint}`)
+}
 
 export const EXEC_INPUT_SCHEMA = {
   type: "object",
@@ -258,7 +268,7 @@ export function validateExecInput(raw: unknown, options: ResolvedOptions): Valid
       raw.timeoutMs < 1000 ||
       raw.timeoutMs > options.maxTimeoutMs
     ) {
-      throw new Error(`timeoutMs 必须是 1000-${options.maxTimeoutMs} 之间的整数`)
+      throw timeoutRangeError(raw.timeoutMs, options.maxTimeoutMs)
     }
     timeoutMs = raw.timeoutMs
   }

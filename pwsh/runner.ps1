@@ -9,8 +9,17 @@ $utf8 = [System.Text.UTF8Encoding]::new($false)
 
 try { [Console]::OutputEncoding = $utf8 } catch { }
 $OutputEncoding = $utf8
+try { $PSStyle.OutputRendering = 'PlainText' } catch { }
 $env:PYTHONIOENCODING = 'utf-8'
 $env:PYTHONUTF8 = '1'
+
+$script:AnsiPattern = [regex]::new("`e\[[0-9;?]*[ -/]*[@-~]|`e\][^`a]*(`a|`e\\)|\u009b[0-9;?]*[ -/]*[@-~]")
+function Remove-Ansi {
+  param($Value)
+  $text = [string]$Value
+  if ($text.IndexOf([char]27) -lt 0 -and $text.IndexOf([char]0x9b) -lt 0) { return $text }
+  return $script:AnsiPattern.Replace($text, '')
+}
 
 function Write-Result {
   param([Parameter(Mandatory = $true)]$Value)
@@ -88,7 +97,7 @@ function Test-NoisyProperty {
 function ConvertTo-SimpleValue {
   param($Value, [int]$Depth = 0)
   if ($null -eq $Value) { return $null }
-  if ($Value -is [string] -or $Value -is [char]) { return [string]$Value }
+  if ($Value -is [string] -or $Value -is [char]) { return (Remove-Ansi $Value) }
   if ($Value -is [bool]) { return $Value }
   if ($Value -is [System.Enum]) { return [string]$Value }
   if ($Value -is [datetime]) { return $Value.ToString('yyyy-MM-dd HH:mm:ss') }

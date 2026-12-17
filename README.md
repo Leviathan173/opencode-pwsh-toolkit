@@ -74,7 +74,7 @@ opencode plugin list
 
 清洗规则（`ConvertTo-SimpleValue`）：跳过 `PS*` / `Cim*`、`VersionInfo`、`Directory`、`Parent`、`ResolvedTarget`、`LinkTarget`、`ModeWithoutHardLink` 及以 `Utc` 结尾的重复时间字段；日期统一为 `yyyy-MM-dd HH:mm:ss`；嵌套深度最多 2 层。
 
-单个结果超过 `maxOutputBytes`（默认 51,200 字节）或 `maxOutputLines`（默认 2,000 行）时截断，完整内容写入托管文件并在 `content` 末尾给出提示。工具目录本身也有固定开销：12 个工具定义约 7.8k 字符（约 2.2k–4.4k token），只要插件加载就常驻上下文。
+单个结果超过 `maxOutputBytes`（默认 20,480 字节）或 `maxOutputLines`（默认 2,000 行）时截断并保留开头与结尾两段（中间以 `...` 分隔），完整内容写入托管文件并在 `content` 末尾给出提示。输出中的终端 ANSI 颜色/控制序列会被清除（PowerShell 侧设 `$PSStyle.OutputRendering = 'PlainText'`，插件侧统一 `stripAnsi`，结构化 JSON 里的字符串同样清洗）。工具目录本身也有固定开销：12 个工具定义约 7.8k 字符（约 2.2k–4.4k token），只要插件加载就常驻上下文。
 
 ## 不缩减 PowerShell 的灵活性
 
@@ -213,7 +213,7 @@ opencode plugin list
 | `defaultTimeoutMs` | `30000` | 结构化命令默认超时 |
 | `runTimeoutMs` | `120000` | `pwsh_run` 默认超时 |
 | `maxTimeoutMs` | `600000` | 允许调用方传入的最大超时 |
-| `maxOutputBytes` | `51200` | 返回给模型的输出字节上限，超出部分截断并保存完整输出 |
+| `maxOutputBytes` | `20480` | 返回给模型的输出字节上限，超出部分截断（保留开头与结尾）并保存完整输出 |
 | `maxOutputLines` | `2000` | 返回给模型的输出行数上限 |
 | `maxCaptureBytes` | `20971520`（20 MiB） | 子进程 stdout/stderr 的内存采集上限；超过时元数据标记 truncated 并提示未捕获部分 |
 | `managedOutputDir` | `~/.local/share/opencode/tool-output/pwsh` | 完整输出托管文件目录；相对路径按项目根目录解析 |
@@ -229,7 +229,8 @@ opencode plugin list
 当返回给模型的内容超过 `maxOutputBytes` 或 `maxOutputLines` 时：
 
 - 完整输出（结构化命令的完整 JSON，或 `pwsh_run` 的 stdout/stderr/退出码说明）会以 UTF-8 写入托管目录，文件名格式为 `pwsh_<时间戳>_<命令名>_<随机后缀>.log`
-- 返回内容末尾会附上说明：`[输出已截断：...；完整输出（共 N 行 / M 字节）已保存到: <绝对路径>]`
+- 返回内容会保留**开头与结尾**两段（开头约 60%、结尾约 40%，中间用单行 `...` 标记），避免关键错误落在尾部被截掉；截断说明本身也计入行数与字节上限
+- 返回内容末尾会附上说明：`[输出已截断：保留开头与结尾；完整输出（共 N 行 / M 字节）已保存到: <绝对路径>]`
 - 工具结果的 `metadata.managedOutputPath` 也会带上该路径
 - 未截断时不写文件；托管文件会保留，由用户自行清理
 

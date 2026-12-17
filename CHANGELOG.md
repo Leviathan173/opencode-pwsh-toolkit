@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-17 清除 ANSI 色码、首尾截断并下调默认输出上限
+
+- 输出中的终端 ANSI 颜色/控制序列统一清除：`pwsh/runner.ps1` 设置 `$PSStyle.OutputRendering = 'PlainText'`，结构化结果里的字符串经 `Remove-Ansi` 清洗；`src/text.ts` 新增 `stripAnsi`，`pwsh_run` / `pwsh_exec` 及错误信息在 `executor.ts` 格式化前清洗。
+- 截断策略从“只保留开头”改为“保留开头约 60% + 结尾约 40%，中间以 `...` 标记”；截断说明本身也计入 `maxOutputBytes` / `maxOutputLines` 上限，尾部错误不再直接被截掉。
+- 默认 `maxOutputBytes` 从 `51200` 调到 `20480`（单个截断结果从约 5 万字符 / 1.4 万 token 降到约 2 万字符 / 5.7 千 token），仍可用插件选项覆盖。
+- `timeoutMs` 校验失败（`validateCommandInput` / `validateRunInput` / `validateExecInput` / `validatePipelineInput`）新增提示：显示收到的值、单次最长秒数，并提示长任务拆分或在插件 options 中调大 `maxTimeoutMs`（此前 Agent 传 `900000` 只得到“1000-600000”的笼统报错）。
+- README 同步截断与 ANSI 清洗说明、默认值表；测试增至 62 个（ANSI 清洗、首尾截断、字节安全、timeoutMs 报错提示）。
+
 ## 2026-12-16 降低返回内容体积与 token 开销
 
 - `pwsh_pipeline` 不带 `select` 时改为按 PowerShell 默认显示字段返回（FileInfo 为 `LastWriteTime,Length,Name`），并在 `metadata.defaultSelect` 记录实际字段；实测 20 个文件从 36,912 字符降到 812 字符（原先比默认表格大 44 倍，现在与表格持平）。

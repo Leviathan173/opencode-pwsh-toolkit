@@ -223,6 +223,22 @@ describe("runner.ts + runner.ps1", () => {
     expect(String(data[0].LastWriteTime)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   }, 20_000)
 
+  test("pipeline 模式：结果字符串中的 ANSI 控制序列被清除", async () => {
+    const result = await runPowerShell({
+      engine,
+      runnerPath,
+      workdir: pluginRoot,
+      timeoutMs: 15_000,
+      payload: {
+        mode: "pipeline",
+        cmdlet: "Write-Output",
+        params: { InputObject: "\u001b[31mred\u001b[0m" },
+      },
+    })
+    expect(result.ok).toBe(true)
+    expect(result.data).toEqual(["red"])
+  }, 20_000)
+
   test("pipeline 模式：select '*' 时过滤嵌套噪声属性与 UTC 重复字段", async () => {
     const dir = makeTempDir()
     fs.writeFileSync(path.join(dir, "a.txt"), "a", "utf8")

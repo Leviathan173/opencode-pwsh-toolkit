@@ -224,7 +224,9 @@ describe("executeRun", () => {
     const saved = fs.readFileSync(managedPath, "utf8")
     expect(saved).toContain("line-1")
     expect(saved).toContain("line-25")
-    expect(result.content).toContain("line-10")
+    expect(result.content).toContain("line-1")
+    expect(result.content).toContain("line-25")
+    expect(result.content).not.toContain("line-10")
     expect(result.content).not.toContain("line-11")
     expect(result.content).toContain(managedPath)
   })
@@ -261,8 +263,24 @@ describe("executable 命令", () => {
     const managedPath = result.metadata.managedOutputPath as string
     expect(fs.existsSync(managedPath)).toBe(true)
     expect(fs.readFileSync(managedPath, "utf8")).toContain(`${text}-11`)
-    expect(result.content).not.toContain(`${text}-11`)
+    expect(result.content).toContain(`${text}-11`)
+    expect(result.content).not.toContain(`${text}-5`)
     expect(result.content).toContain(managedPath)
+  })
+
+  test("外部程序输出中的 ANSI 颜色码被去除", async () => {
+    const dir = makeTempDir()
+    const { host } = makeHost(dir)
+    const result = await executeExec(
+      host,
+      {
+        program: "node",
+        args: ["-e", "console.log('\\x1b[31;1mred\\x1b[0m plain')"],
+      },
+      makeContext(),
+    )
+    expect(result.metadata.ok).toBe(true)
+    expect(result.content).toBe("red plain")
   })
 })
 

@@ -6,7 +6,7 @@ export const DEFAULTS = {
   defaultTimeoutMs: 30_000,
   runTimeoutMs: 120_000,
   maxTimeoutMs: 600_000,
-  maxOutputBytes: 51_200,
+  maxOutputBytes: 20_480,
   maxOutputLines: 2_000,
   maxCaptureBytes: 20 * 1024 * 1024,
   allowRead: true,

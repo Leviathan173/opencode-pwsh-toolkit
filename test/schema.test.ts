@@ -79,4 +79,10 @@ describe("validateRunInput", () => {
     expect(() => validateRunInput({ script: "x", extra: 1 }, options)).toThrow("未知参数: extra")
     expect(() => validateRunInput({ script: "x", timeoutMs: 9999999 }, options)).toThrow("timeoutMs")
   })
+
+  test("timeoutMs 超出上限时报错信息提示如何调整", () => {
+    expect(() => validateRunInput({ script: "x", timeoutMs: 900000 }, options)).toThrow("调大 maxTimeoutMs")
+    expect(() => validateCommandInput(command, { Path: "x", timeoutMs: 900000 }, options)).toThrow("单次调用最长 600 秒")
+    expect(() => validateRunInput({ script: "x", timeoutMs: 900000 }, options)).toThrow("收到 900000")
+  })
 })

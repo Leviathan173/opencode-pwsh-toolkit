@@ -7,7 +7,7 @@ import { buildExecutableArgs } from "./executable.js"
 import { validatePipelineInput } from "./pipeline.js"
 import { validateCommandInput, validateExecInput, validateRunInput } from "./schema.js"
 import { defaultRunnerPath, runPowerShell, type PowerShellEngine } from "./runner.js"
-import { needsTruncation, truncateOutput } from "./text.js"
+import { needsTruncation, stripAnsi, truncateOutput } from "./text.js"
 import type { CommandSpec, ResolvedOptions } from "./types.js"
 
 export interface HostContext {
@@ -86,30 +86,34 @@ async function resolveWorkdir(host: HostContext, requested: string | undefined, 
 function formatStructuredContent(result: Awaited<ReturnType<typeof runPowerShell>>): string {
   if (result.ok) {
     let content = JSON.stringify(result.data === undefined ? null : result.data)
-    if (result.stderr.trim()) content += `\n[stderr]\n${result.stderr.trim()}`
+    const stderr = stripAnsi(result.stderr).trim()
+    if (stderr) content += `\n[stderr]\n${stderr}`
     return content
   }
-  let content = `执行失败: ${result.error ?? "未知错误"}`
-  const stderr = result.stderr.trim()
+  const error = stripAnsi(result.error ?? "未知错误")
+  let content = `执行失败: ${error}`
+  const stderr = stripAnsi(result.stderr).trim()
   if (stderr && !content.includes(stderr)) content += `\n[stderr]\n${stderr}`
-  const stdout = result.stdout.trim()
+  const stdout = stripAnsi(result.stdout).trim()
   if (stdout && !content.includes(stdout)) content += `\n[stdout]\n${stdout}`
   return content
 }
 
 function formatRawContent(result: Awaited<ReturnType<typeof runPowerShell>>): string {
   const parts: string[] = []
-  if (result.stdout) parts.push(result.stdout.replace(/\n$/, ""))
-  if (result.stderr.trim()) parts.push(`[stderr]\n${result.stderr.trim()}`)
+  const stdout = stripAnsi(result.stdout)
+  const stderr = stripAnsi(result.stderr).trim()
+  if (stdout) parts.push(stdout.replace(/\n$/, ""))
+  if (stderr) parts.push(`[stderr]\n${stderr}`)
   let content = parts.join("\n")
   if (!result.ok) {
+    const error = stripAnsi(result.error ?? "")
     let footer: string
     if (result.timedOut || result.aborted) {
-      footer = `[${result.error ?? "执行已终止"}]`
+      footer = `[${error || "执行已终止"}]`
     } else {
-      const generic = /^PowerShell 退出码 \d+$/.test(result.error ?? "")
-      const detail =
-        result.error && !generic && !result.stderr.includes(result.error) ? ` ${result.error}` : ""
+      const generic = /^PowerShell 退出码 \d+$/.test(error)
+      const detail = error && !generic && !stderr.includes(error) ? ` ${error}` : ""
       footer = `[退出码 ${result.exitCode ?? "?"}]${detail}`
     }
     content = content ? `${content}\n${footer}` : footer

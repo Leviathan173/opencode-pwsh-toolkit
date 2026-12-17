@@ -1,4 +1,5 @@
 import type { ResolvedOptions } from "./types.js"
+import { timeoutRangeError } from "./schema.js"
 
 export const PIPELINE_OPERATORS = [
   "eq",
@@ -229,7 +230,7 @@ export function validatePipelineInput(raw: unknown, options: ResolvedOptions): V
       raw.timeoutMs < 1000 ||
       raw.timeoutMs > options.maxTimeoutMs
     ) {
-      throw new Error(`timeoutMs 必须是 1000-${options.maxTimeoutMs} 之间的整数`)
+      throw timeoutRangeError(raw.timeoutMs, options.maxTimeoutMs)
     }
     timeoutMs = raw.timeoutMs
   }
